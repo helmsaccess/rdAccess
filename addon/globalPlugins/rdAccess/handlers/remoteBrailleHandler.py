@@ -156,8 +156,15 @@ class RemoteBrailleHandler(RemoteHandler[nvdaCompat.BrailleDisplayDriver]):
 		):
 			if self._attributeValueProcessor.getValue("orcaBrailleInput", fallBackToDefault=True) is True:
 				script = gesture.script
+				scriptName = scriptHandler.getScriptName(script) if script is not None else None
+				if scriptName in ("braille_dots", "braille_enter", "braille_eraseLastCell") and (
+					nvdaCompat.brailleInputHasModifiers()
+				):
+					# Preserve NVDA's modifier-aware translation and editing buffer behavior.
+					# Raw dots sent to Orca would silently lose those modifiers.
+					return True
 				command = protocol.brailleActions.fromGesture(
-					scriptHandler.getScriptName(script) if script is not None else None,
+					scriptName,
 					nvdaCompat.getRoutingIndex(gesture),
 					gesture.dots if isinstance(gesture, nvdaCompat.BrailleInputGesture) else 0,
 					gesture.space if isinstance(gesture, nvdaCompat.BrailleInputGesture) else False,

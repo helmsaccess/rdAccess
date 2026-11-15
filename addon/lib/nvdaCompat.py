@@ -66,6 +66,7 @@ __all__ = (
 	"braille_decide_enabled",
 	"braille_displayChanged",
 	"getRoutingIndex",
+	"brailleInputHasModifiers",
 	"applyRoutingIndex",
 	"CAPS_LOCK_SYNC_SUPPORTED",
 	"DUPLICATE_SAME_ACCESS",
@@ -95,3 +96,12 @@ def applyRoutingIndex(gesture: BrailleDisplayGesture, routingIndex: int | None) 
 		gesture.cellIndexes = [routingIndex] if routingIndex is not None else None
 	else:
 		gesture.routingIndex = routingIndex
+
+
+def brailleInputHasModifiers() -> bool:
+	"""Keep NVDA's virtual braille modifiers in its native keyboard emulation path."""
+	if _BRAILLE_IS_PACKAGE:
+		from braille import input as brailleInput
+	else:
+		import brailleInput
+	return bool(brailleInput.handler and brailleInput.handler.currentModifiers)

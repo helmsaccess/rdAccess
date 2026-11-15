@@ -46,7 +46,12 @@ Orca input. Without it, ordinary Windows peers keep their existing raw gesture
 protocol. Resolved NVDA braille scripts are translated to a bounded allowlist of
 pan, line navigation, routing, dots and basic editing actions; unknown bindings
 retain the normal NVDA path. Linux does not receive arbitrary NVDA script names,
-BRLTTY command numbers or Python objects.
+BRLTTY command numbers or Python objects. When NVDA has virtual braille keyboard
+modifiers pending, dots and editing gestures stay in NVDA's native keyboard
+emulation path. Dots use NVDA's modifier-aware translation; Enter and Backspace
+retain NVDA's own editing and buffer behavior. mstsc carries the resulting
+keyboard input. Panning and routing still use the semantic channel
+and do not consume a pending modifier. End-to-end modifier acceptance is pending.
 
 `orcaBrailleDimensions` is an atomic `[columns, rows]` attribute. The Linux peer
 requests it during negotiation and heartbeat; zero dimensions mean no local
