@@ -13,3 +13,5 @@ manifest.ini
 *.pdb
 *.lib
 *.exp
+
+/dist/

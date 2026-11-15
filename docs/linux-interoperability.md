@@ -3,7 +3,8 @@
 Branch `orca-interop` adds optional speech-utterance correlation for the Linux
 Speech Dispatcher endpoint in the sibling `orca-remote` project. Ordinary NVDA
 peers omit `utterance` and retain the upstream protocol. No change to RD Pipe,
-DVC names, legacy serialization or braille is necessary.
+DVC names or legacy serialization is necessary. Native Orca braille uses the
+additional optional capabilities described below.
 
 A v2 server requests the `speechUtteranceIds` attribute. A patched client replies
 true. The server may then attach a positive 31-bit `utterance` integer to `speak`
@@ -32,8 +33,97 @@ cancellation. A cancel for an already inactive identifier receives the same
 acknowledgment without canceling newer speech. This permits bounded graceful
 channel close. Existing peers without identifiers retain their previous behavior.
 
-Validated on Windows with NVDA 2026.3, Python 3.13.13 and 230 existing/new unit
-tests. Live mstsc-to-XRDP tests cover real synth callbacks, rate, cancellation,
+The speech-only intermediate version was validated on Windows with NVDA
+2026.3, Python 3.13.13 and 230 existing/new unit tests. Live mstsc-to-XRDP tests cover real synth callbacks, rate, cancellation,
 rapid speech replacement, idle replies and client restart. Full Win-to-Win GUI
 acceptance and physical braille remain operator acceptance tasks; existing
 regressions do not prove those experiences. No upstream publication is implied.
+
+## Native Orca braille
+
+The optional v2 `orcaBrailleInput` capability opts both endpoints into semantic
+Orca input. Without it, ordinary Windows peers keep their existing raw gesture
+protocol. Resolved NVDA braille scripts are translated to a bounded allowlist of
+pan, line navigation, routing, dots and basic editing actions; unknown bindings
+retain the normal NVDA path. Linux does not receive arbitrary NVDA script names,
+BRLTTY command numbers or Python objects.
+
+`orcaBrailleDimensions` is an atomic `[columns, rows]` attribute. The Linux peer
+requests it during negotiation and heartbeat; zero dimensions mean no local
+display. Positive dimensions are bounded by 512 cells and 16 rows. Separate
+legacy `numCells`, `numCols` and `numRows` updates are not authoritative for Linux:
+fragmented delivery could otherwise briefly describe a nonexistent geometry.
+Display changes also push the atomic value to opted-in peers.
+
+Linux sends ordinary v2 `display` messages containing raw dot cells already
+translated by Orca/BRLTTY. The client validates bounded integer cell values and
+drops an in-flight frame whose length belongs to the previous display geometry.
+It does not translate those cells again. The Linux endpoint uses Orca's native
+BrlAPI integration and an unprivileged BRLTTY instance; details and current
+acceptance limits live in the sibling project's braille report.
+
+The current fork is `2.0.5-orca.6`. `speechSessionReady` now responds to requests
+rather than pushing an unsolicited ready transition to ordinary Windows peers.
+Linux polls during startup until the main-thread FIFO is ready. The current
+Windows regression suite contains 248 tests, including speech correlation,
+semantic braille input and atomic dimensions. Real-device and complete Win→Win
+comparison remain separate from those regression results.
+
+## Distributable build
+
+```sh
+uv run python tools/build-release.py
+```
+
+Run in the normal development environment. The wrapper invokes the official
+SCons build, checks the manifest against canonical `buildVars.py`, verifies all
+three packaged RD Pipe DLLs byte-for-byte against the existing source-tree
+artifacts and rejects bytecode caches. It writes
+`dist/rdAccess-2.0.5-orca.6.nvda-addon` and `dist/SHA256SUMS`.
+
+For the packaging-only build on the Linux control host, the already cached
+minimal environment was sufficient:
+
+```sh
+uv run --offline --no-project --python 3.14 --with scons==4.11.0 --with Markdown==3.10.3 python tools/build-release.py
+```
+
+This does not change the tested NVDA runtime target, Python 3.13 on Windows.
+No DLL is rebuilt, no system package is installed and no public release is
+published by the wrapper.
+
+
+The Orca client path retains the last valid braille frame for focus return and
+checks current focus again when executing a queued display callback. Old-size
+frames are discarded. Windows peers keep their existing consuming queue.
+The actual main-thread callback invalidates cached focus after I/O-thread focus
+replies and restores cells after the current local focus event. The complete
+248-test suite passed on Windows/Python 3.13. A live mstsc focus-away/return test
+restored an exact 80-cell pattern without a second server display frame.
+
+
+## Optional Linux text processing
+
+A Linux server requests `orcaTextProcessing`; only an explicit boolean true
+allows it to attach `orcaPunctuation` to `speak`. Allowed primitive values are
+`none`, `some`, `most`, `all`; omitted metadata preserves the existing Windows
+path. The client validates before queueing and processes text on NVDA's main
+thread through `speech.processText`, using the corresponding `SymbolLevel`.
+Language changes select the processing locale; character-mode strings bypass
+symbol expansion. Commands and index positions keep their ordering, and the
+existing correlated callback conversion runs afterwards. Linux clears the
+capability on disconnect and negotiates it again on a new channel.
+
+Three focused tests execute the actual callback and verify language resets,
+character-mode preservation, index/callback forwarding, original sequence
+immutability and ordinary Windows opt-out. Primitive validation has three
+additional tests. These boundary tests do not prove audible pronunciation or
+full live synthesis; the four punctuation levels also completed real RDP speech with both expected
+index marks. Exact audible pronunciation remains unverified.
+
+
+The text-processing build is `2.0.5-orca.5`. After `processText`, normal text
+segments receive NVDA's own `CHUNK_SEPARATOR`, matching its normal speech path:
+trimming during symbol processing must not concatenate words across index marks.
+The complete Windows/Python 3.13 regression suite now passes 247 tests. The live
+test profile has the text-processing code plus the subsequent focus correction.

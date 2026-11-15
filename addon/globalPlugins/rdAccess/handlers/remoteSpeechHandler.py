@@ -5,6 +5,7 @@
 import itertools
 import typing
 
+import characterProcessing
 import nvwave
 import speech
 import synthDriverHandler
@@ -12,7 +13,7 @@ import tones
 import wx
 from hwIo.ioThread import IoThread
 from logHandler import log
-from speech.commands import PitchCommand
+from speech.commands import CharacterModeCommand, LangChangeCommand, PitchCommand
 from speech.extensions import speechCanceled
 from speech.priorities import Spri
 from speech.types import SpeechSequence
@@ -21,11 +22,13 @@ from ._remoteHandler import RemoteHandler
 
 if typing.TYPE_CHECKING:
 	from ....lib import configuration, protocol
+	from ....lib.protocol import orcaText
 else:
 	import addonHandler
 
 	addon: addonHandler.Addon = addonHandler.getCodeAddon()
 	configuration = addon.loadModule("lib.configuration")
+	orcaText = addon.loadModule("lib.protocol.orcaText")
 	protocol = addon.loadModule("lib.protocol")
 
 
@@ -52,13 +55,10 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 		log.debug("ORCA_REMOTE ready callback %s terminated=%s", self._orcaSerial, self._speechTerminated)
 		if self._speechTerminated:
 			return
+		# Readiness is queried by the optional Linux peer on the I/O thread.
+		# No unsolicited attribute is sent to ordinary Windows servers, and a
+		# late false response cannot race a main-thread true notification.
 		self._sessionReady = True
-		try:
-			self.sendMessage(
-				protocol.RdMessageType.ATTRIBUTE_VALUE, attribute="speechSessionReady", value=True
-			)
-		except OSError:
-			self._sessionReady = False
 
 	@protocol.attributeSender("speechSessionReady")
 	def _outgoing_speechSessionReady(self) -> bool:
@@ -112,12 +112,34 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 			languages = {synth.language}
 		return protocol.speech.encodeAvailableLanguages(languages)
 
-	@protocol.commandHandler(protocol.RdMessageType.SPEAK)
-	def _command_speak(self, sequence: SpeechSequence, utterance: int | None = None):
-		protocol.utterances.SpeechUtterances.validate(utterance)
-		self._queueFunctionOnMainThread(self._speak, sequence, utterance, _immediate=True)
+	@protocol.attributeSender("orcaTextProcessing")
+	def _outgoing_orcaTextProcessing(self) -> bool:
+		return True
 
-	def _speak(self, sequence: SpeechSequence, utterance: int | None = None):
+	@protocol.commandHandler(protocol.RdMessageType.SPEAK)
+	def _command_speak(
+		self, sequence: SpeechSequence, utterance: int | None = None, orcaPunctuation: object = None
+	):
+		protocol.utterances.SpeechUtterances.validate(utterance)
+		self._queueFunctionOnMainThread(
+			self._speak, sequence, utterance, orcaText.punctuation(orcaPunctuation), _immediate=True
+		)
+
+	def _speak(self, sequence: SpeechSequence, utterance: int | None = None, punctuation: str | None = None):
+		if punctuation is not None:
+			level = getattr(characterProcessing.SymbolLevel, punctuation.upper())
+			language = speech.getCurrentLanguage()
+			characterMode = False
+			processed: SpeechSequence = []
+			for item in sequence:
+				if isinstance(item, LangChangeCommand):
+					language = item.lang or speech.getCurrentLanguage()
+				elif isinstance(item, CharacterModeCommand):
+					characterMode = item.state
+				if isinstance(item, str) and not characterMode:
+					item = speech.processText(language, item, level) + speech.speech.CHUNK_SEPARATOR
+				processed.append(item)
+			sequence = processed
 		self._utterances.begin(utterance)
 		pitchChange = configuration.getIncomingSpeechPitchChange(fromCache=True)
 		if pitchChange != 0 and PitchCommand in self._driver.supportedCommands:

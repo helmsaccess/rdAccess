@@ -7,6 +7,7 @@ import typing
 
 import braille
 import inputCore
+import scriptHandler
 from brailleViewer import postBrailleViewerToolToggledAction
 from hwIo import IoThread
 from logHandler import log
@@ -46,6 +47,22 @@ class RemoteBrailleHandler(RemoteHandler[nvdaCompat.BrailleDisplayDriver]):
 	def _get__driver(self):
 		assert braille.handler is not None
 		return braille.handler.display
+
+	@protocol.attributeSender("orcaBrailleInput")
+	def _outgoing_orcaBrailleInput(self) -> bool:
+		return True
+
+	@protocol.attributeReceiver("orcaBrailleInput", defaultValue=False)
+	def _incoming_orcaBrailleInput(self, value: object) -> bool:
+		if type(value) is not bool:
+			raise ValueError("Invalid Orca braille capability")
+		return value
+
+	@protocol.attributeSender("orcaBrailleDimensions")
+	def _outgoing_orcaBrailleDimensions(self) -> list[int]:
+		assert braille.handler is not None
+		dimensions = braille.handler.displayDimensions
+		return protocol.brailleActions.dimensions(dimensions.numCols, dimensions.numRows)
 
 	@protocol.attributeSender(protocol.BrailleAttribute.NUM_CELLS)
 	def _outgoing_numCells(self, numCells=None) -> int:
@@ -88,6 +105,14 @@ class RemoteBrailleHandler(RemoteHandler[nvdaCompat.BrailleDisplayDriver]):
 	@protocol.commandHandler(protocol.RdMessageType.DISPLAY)
 	def _command_display(self, cells: list[int]):
 		assert braille.handler is not None
+		if self._attributeValueProcessor.getValue("orcaBrailleInput", fallBackToDefault=True) is True:
+			if len(cells) > protocol.brailleActions.MAX_CELLS or any(
+				type(cell) is not int or not 0 <= cell <= 255 for cell in cells
+			):
+				raise ValueError("Invalid Orca braille cells")
+			if len(cells) != braille.handler.displaySize:
+				# A bounded old frame may arrive while the display changes dimensions.
+				return
 		if braille.handler.displaySize > 0:
 			with self._queuedWriteLock:
 				self._queuedWrite = cells
@@ -97,16 +122,30 @@ class RemoteBrailleHandler(RemoteHandler[nvdaCompat.BrailleDisplayDriver]):
 				self.requestRemoteAttribute(protocol.GenericAttribute.TIME_SINCE_INPUT)
 
 	def _performLocalWriteCells(self):
+		orca = self._attributeValueProcessor.getValue("orcaBrailleInput", fallBackToDefault=True) is True
+		assert braille.handler is not None
+		if orca:
+			# A timeSinceInput reply changes focus on the I/O thread, while this
+			# main-thread property may still cache the pre-reply focus decision.
+			self.invalidateCache()
+		if orca and (not self.hasFocus or braille.handler.enabled):
+			# Focus may have changed since this callback was queued.
+			return
 		with self._queuedWriteLock:
 			data = self._queuedWrite
-			self._queuedWrite = None
+			if not orca:
+				self._queuedWrite = None
+			elif data is not None and len(data) != braille.handler.displaySize:
+				self._queuedWrite = None
+				return
 		if data:
-			assert braille.handler is not None
+			# Orca suppresses unchanged frames: retain its last display for focus return.
 			braille.handler._writeCells(data)
 
 	def _handleRemoteSessionGainFocus(self):
 		super()._handleRemoteSessionGainFocus()
-		self._queueFunctionOnMainThread(self._performLocalWriteCells, _immediate=True)
+		# Let the current local focus event finish before restoring remote cells.
+		self._queueFunctionOnMainThread(self._performLocalWriteCells)
 
 	def _handleExecuteGesture(self, gesture):
 		assert braille.handler is not None
@@ -115,6 +154,26 @@ class RemoteBrailleHandler(RemoteHandler[nvdaCompat.BrailleDisplayDriver]):
 			and not braille.handler.enabled
 			and self.hasFocus
 		):
+			if self._attributeValueProcessor.getValue("orcaBrailleInput", fallBackToDefault=True) is True:
+				script = gesture.script
+				command = protocol.brailleActions.fromGesture(
+					scriptHandler.getScriptName(script) if script is not None else None,
+					nvdaCompat.getRoutingIndex(gesture),
+					gesture.dots if isinstance(gesture, nvdaCompat.BrailleInputGesture) else 0,
+					gesture.space if isinstance(gesture, nvdaCompat.BrailleInputGesture) else False,
+				)
+				if command is None:
+					return True
+				try:
+					self.sendMessage(
+						protocol.RdMessageType.BRAILLE_INPUT,
+						action=command.action,
+						argument=command.argument,
+					)
+					return False
+				except OSError:
+					log.warning("Unable to send Orca braille action")
+					return True
 			kwargs: dict[str, typing.Any] = {
 				"source": gesture.source,
 				"id": gesture.id,
@@ -140,6 +199,8 @@ class RemoteBrailleHandler(RemoteHandler[nvdaCompat.BrailleDisplayDriver]):
 		self._attributeSenderStore(protocol.BrailleAttribute.GESTURE_MAP, gestureMap=display.gestureMap)
 
 	def _handleDisplayDimensionChanges(self):
+		if self._attributeValueProcessor.getValue("orcaBrailleInput", fallBackToDefault=True) is True:
+			self._attributeSenderStore("orcaBrailleDimensions")
 		self._attributeSenderStore(protocol.BrailleAttribute.NUM_CELLS)
 		self._attributeSenderStore(protocol.BrailleAttribute.NUM_COLS)
 		self._attributeSenderStore(protocol.BrailleAttribute.NUM_ROWS)

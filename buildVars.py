@@ -30,7 +30,7 @@ addon_info = AddonInfo(
 		"Citrix Workspace, Parallels RAS and VMware Horizon",
 	),
 	# version
-	addon_version="2.0.5-orca.1",
+	addon_version="2.0.5-orca.6",
 	# Brief changelog for this version
 	# Translators: what's new content for the add-on version to be shown in the add-on store
 	addon_changelog=_(""),
@@ -82,7 +82,7 @@ i18nSources: list[str] = [*pythonSources, "buildVars.py"]
 # Paths are relative to the addon directory, not to the root directory of your addon sources.
 # You can either list every file (using ""/") as a path separator,
 # or use glob expressions.
-excludedFiles: list[str] = []
+excludedFiles: list[str] = ["**/__pycache__/*", "**/*.pyc", "**/*.pyo"]
 
 # Base language for the NVDA add-on
 # If your add-on is written in a language other than english, modify this variable.

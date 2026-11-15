@@ -21,7 +21,7 @@ from baseObject import AutoPropertyObject
 from hwIo.base import IoBase
 from logHandler import log
 
-from . import legacy, utterances
+from . import brailleActions, legacy, utterances
 from .braille import BrailleAttribute, BrailleCommand
 from .legacy import ATTRIBUTE_SEPARATOR, GenericCommand
 from .messages import (
@@ -56,6 +56,7 @@ __all__ = [
 	"SpeechCommand",
 	"attributeReceiver",
 	"attributeSender",
+	"brailleActions",
 	"commandHandler",
 	"legacy",
 	"utterances",
