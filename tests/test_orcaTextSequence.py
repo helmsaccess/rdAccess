@@ -43,10 +43,14 @@ class OrcaTextSequenceTests(unittest.TestCase):
 			return sequence
 
 		namespace = {
+			"keyLabels": SimpleNamespace(localizedKeyLabels={"control": "Steuerung", "delete": "Entfernen"}),
+			"orcaText": SimpleNamespace(keyParts=lambda value: tuple(value.split("_"))),
 			"SpeechSequence": list,
 			"LangChangeCommand": Language,
 			"CharacterModeCommand": CharacterMode,
-			"characterProcessing": SimpleNamespace(SymbolLevel=SimpleNamespace(ALL=300, NONE=0)),
+			"characterProcessing": SimpleNamespace(
+				SymbolLevel=SimpleNamespace(ALL=300, NONE=0), processSpeechSymbol=lambda _language, text: text
+			),
 			"configuration": SimpleNamespace(getIncomingSpeechPitchChange=lambda **_kwargs: 0),
 			"speech": SimpleNamespace(
 				getCurrentLanguage=lambda: "de",
@@ -61,6 +65,8 @@ class OrcaTextSequenceTests(unittest.TestCase):
 			"Spri": SimpleNamespace(NORMAL=0),
 		}
 		exec(compile(ast.Module(body=[method], type_ignores=[]), str(path), "exec"), namespace)  # noqa: S102
+		self.speechApi = namespace["speech"]
+		self.symbols = namespace["characterProcessing"]
 		self.speak = namespace[method.name]
 		self.remote = SimpleNamespace(
 			_utterances=SimpleNamespace(begin=self.begun.append, bind=lambda cb: cb), _sendIndex=object()
@@ -82,13 +88,96 @@ class OrcaTextSequenceTests(unittest.TestCase):
 		self.speak(self.remote, sequence, 8, "all")
 		self.assertEqual([("de", "eins;", 300), ("en", "two;", 300), ("de", "drei;", 300)], self.processed)
 		self.assertEqual(
-			["processed:eins;  ", mark, english, "processed:two;  ", on, ";", off, reset, "processed:drei;  "],
+			[
+				"processed:eins;  ",
+				mark,
+				english,
+				"processed:two;  ",
+				on,
+				";",
+				off,
+				reset,
+				"processed:drei;  ",
+			],
 			self.output[0],
 		)
 		self.assertIs(mark, self.remapped[0][0][1])
 		self.assertIs(self.remote._sendIndex, self.remapped[0][1])
 		self.assertEqual("eins;", sequence[0])
 
+	def test_character_symbol_name_is_spoken_outside_character_mode(self):
+		self.symbols.processSpeechSymbol = lambda _language, text: {" ": "Leerzeichen", ";": "Semikolon"}.get(
+			text, text
+		)
+		for symbol, expected in ((" ", "Leerzeichen"), (";", "Semikolon")):
+			with self.subTest(symbol=symbol):
+				mark = object()
+				self.speak(self.remote, [CharacterMode(True), symbol, mark], 10, "none")
+				result = self.output[-1]
+				self.assertFalse(result[1].state)
+				self.assertEqual(expected + "  ", result[2])
+				self.assertTrue(result[3].state)
+				self.assertIs(mark, result[4])
+
+	def test_key_labels_are_localized_without_normal_symbol_filter(self):
+		mark = object()
+		self.speak(self.remote, ["control_delete", mark], 11, None, True)
+		self.assertEqual(["Steuerung Entfernen  ", mark], self.output[-1])
+		self.assertEqual([], self.processed)
+
+	def test_explicit_character_uses_nvda_spelling_and_keeps_marks(self):
+		calls = []
+		spelling = [object(), "Leerzeichen", object()]
+
+		def spell(text, **kwargs):
+			calls.append((text, kwargs))
+			return iter(spelling)
+
+		self.speechApi.getSpellingSpeech = spell
+		mark = object()
+		self.speak(self.remote, [" ", mark], 12, None, False, True)
+		self.assertEqual([(" ", {"locale": "de", "endsUtterance": False})], calls)
+		self.assertEqual([*spelling, mark], self.output[-1])
+		self.assertEqual([], self.processed)
+
 	def test_none_is_processed_not_treated_as_opt_out(self):
 		self.speak(self.remote, ["a;b"], 9, "none")
 		self.assertEqual([("de", "a;b", 0)], self.processed)
+
+
+class OrcaCommandValidationTests(unittest.TestCase):
+	def test_invalid_key_never_enters_main_thread_queue(self):
+		from lib.protocol import orcaText
+
+		path = (
+			Path(__file__).resolve().parents[1]
+			/ "addon/globalPlugins/rdAccess/handlers/remoteSpeechHandler.py"
+		)
+		tree = ast.parse(path.read_text())
+		cls = next(node for node in tree.body if isinstance(node, ast.ClassDef))
+		method = next(
+			node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "_command_speak"
+		)
+		method.decorator_list = []
+		namespace = {
+			"SpeechSequence": list,
+			"orcaText": orcaText,
+			"protocol": SimpleNamespace(
+				utterances=SimpleNamespace(SpeechUtterances=SimpleNamespace(validate=lambda _value: None))
+			),
+		}
+		exec(compile(ast.Module(body=[method], type_ignores=[]), str(path), "exec"), namespace)  # noqa: S102
+		queued = []
+		remote = SimpleNamespace(
+			_speak=object(), _queueFunctionOnMainThread=lambda *args, **_kwargs: queued.append(args)
+		)
+		command = namespace[method.name]
+		for value in ("", "a\n", "x" * 129):
+			with self.subTest(value=value), self.assertRaises(ValueError):
+				command(remote, [value], 12, orcaKey=True)
+		self.assertEqual([], queued)
+		command(remote, ["control_delete"], 13, orcaKey=True)
+		self.assertEqual(1, len(queued))
+		# Ordinary Windows speech is not constrained by the SSIP key label limit.
+		command(remote, ["x" * 200], 14)
+		self.assertEqual(2, len(queued))

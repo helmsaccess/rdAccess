@@ -6,6 +6,7 @@ import itertools
 import typing
 
 import characterProcessing
+import keyLabels
 import nvwave
 import speech
 import synthDriverHandler
@@ -112,22 +113,57 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 			languages = {synth.language}
 		return protocol.speech.encodeAvailableLanguages(languages)
 
+	@protocol.attributeSender("orcaCharacterProcessing")
+	def _outgoing_orcaCharacterProcessing(self) -> bool:
+		return True
+
+	@protocol.attributeSender("orcaKeyProcessing")
+	def _outgoing_orcaKeyProcessing(self) -> bool:
+		return True
+
 	@protocol.attributeSender("orcaTextProcessing")
 	def _outgoing_orcaTextProcessing(self) -> bool:
 		return True
 
 	@protocol.commandHandler(protocol.RdMessageType.SPEAK)
 	def _command_speak(
-		self, sequence: SpeechSequence, utterance: int | None = None, orcaPunctuation: object = None
+		self,
+		sequence: SpeechSequence,
+		utterance: int | None = None,
+		orcaPunctuation: object = None,
+		orcaKey: bool = False,
+		orcaCharacter: bool = False,
 	):
+		if type(orcaCharacter) is not bool or (orcaCharacter and orcaKey):
+			raise ValueError("Invalid Orca character flag")
+		if type(orcaKey) is not bool:
+			raise ValueError("Invalid Orca key flag")
 		protocol.utterances.SpeechUtterances.validate(utterance)
+		if orcaKey:
+			# Reject malformed labels on the protocol thread, before scheduling speech.
+			for item in sequence:
+				if isinstance(item, str):
+					orcaText.keyParts(item)
 		self._queueFunctionOnMainThread(
-			self._speak, sequence, utterance, orcaText.punctuation(orcaPunctuation), _immediate=True
+			self._speak,
+			sequence,
+			utterance,
+			orcaText.punctuation(orcaPunctuation),
+			orcaKey,
+			orcaCharacter,
+			_immediate=True,
 		)
 
-	def _speak(self, sequence: SpeechSequence, utterance: int | None = None, punctuation: str | None = None):
-		if punctuation is not None:
-			level = getattr(characterProcessing.SymbolLevel, punctuation.upper())
+	def _speak(
+		self,
+		sequence: SpeechSequence,
+		utterance: int | None = None,
+		punctuation: str | None = None,
+		key: bool = False,
+		character: bool = False,
+	):
+		if punctuation is not None or key or character:
+			level = getattr(characterProcessing.SymbolLevel, (punctuation or "none").upper())
 			language = speech.getCurrentLanguage()
 			characterMode = False
 			processed: SpeechSequence = []
@@ -136,6 +172,34 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 					language = item.lang or speech.getCurrentLanguage()
 				elif isinstance(item, CharacterModeCommand):
 					characterMode = item.state
+				if isinstance(item, str) and character:
+					# Let NVDA select native spelling or its synth-independent fallback.
+					processed.extend(speech.getSpellingSpeech(item, locale=language, endsUtterance=False))
+					continue
+				if isinstance(item, str) and key:
+					labels = []
+					for part in orcaText.keyParts(item):
+						if len(part) == 1:
+							labels.append(characterProcessing.processSpeechSymbol(language, part))
+						else:
+							labels.append(keyLabels.localizedKeyLabels.get(part, part))
+					if characterMode:
+						processed.append(CharacterModeCommand(False))
+					processed.append(" ".join(labels) + speech.speech.CHUNK_SEPARATOR)
+					if characterMode:
+						processed.append(CharacterModeCommand(True))
+					continue
+				if isinstance(item, str) and characterMode and len(item) == 1:
+					# NVDA spelling names symbols before enabling synth character mode.
+					# A named symbol must be spoken as a word, never spelled letter by letter.
+					name = characterProcessing.processSpeechSymbol(language, item)
+					if name != item:
+						processed.extend([
+							CharacterModeCommand(False),
+							name + speech.speech.CHUNK_SEPARATOR,
+							CharacterModeCommand(True),
+						])
+						continue
 				if isinstance(item, str) and not characterMode:
 					item = speech.processText(language, item, level) + speech.speech.CHUNK_SEPARATOR
 				processed.append(item)
