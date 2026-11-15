@@ -23,6 +23,10 @@ class VoiceSelection:
 			self._driver = driver
 			self._original = None
 			self._applied = None
+		if identifier is None and self._applied is None:
+			# Default speech needs no voice API when we have no change to restore.
+			# NVDA synthesizers are allowed to omit the voice setting entirely.
+			return True
 		current = driver.voice
 		if self._applied is not None and current != self._applied:
 			# A local selection supersedes the previous baseline.

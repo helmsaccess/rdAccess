@@ -50,3 +50,11 @@ class VoiceSelectionTests(unittest.TestCase):
 		del driver.availableVoices["de"]
 		self.assertTrue(state.select(driver, None, True))
 		self.assertEqual("en", driver.voice)
+
+	def test_default_speech_does_not_require_optional_voice_setting(self):
+		state = VoiceSelection()
+		no_voice = SimpleNamespace()
+		self.assertTrue(state.select(no_voice, None, False))
+		old = self.driver()
+		self.assertTrue(state.select(old, "en", True))
+		self.assertTrue(state.select(no_voice, None, False))
