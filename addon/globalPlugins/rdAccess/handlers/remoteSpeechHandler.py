@@ -7,6 +7,7 @@ import typing
 
 import characterProcessing
 import keyLabels
+import languageHandler
 import nvwave
 import speech
 import synthDriverHandler
@@ -187,12 +188,21 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 			return
 		if punctuation is not None or key or character:
 			level = getattr(characterProcessing.SymbolLevel, (punctuation or "none").upper())
-			language = speech.getCurrentLanguage()
+			defaultLanguage = (
+				languageHandler.normalizeLanguage(speech.getCurrentLanguage()) or speech.getCurrentLanguage()
+			)
+			language = defaultLanguage
 			characterMode = False
 			processed: SpeechSequence = []
 			for item in sequence:
 				if isinstance(item, LangChangeCommand):
-					language = item.lang or speech.getCurrentLanguage()
+					language = (
+						languageHandler.normalizeLanguage(item.lang) if item.lang else None
+					) or defaultLanguage
+					# Native NVDA speech resolves language resets before reaching a synth.
+					# OneCore requires a real locale; it cannot consume LangChangeCommand(None).
+					if item.lang != language:
+						item = LangChangeCommand(language)
 				elif isinstance(item, CharacterModeCommand):
 					characterMode = item.state
 				if isinstance(item, str) and character:

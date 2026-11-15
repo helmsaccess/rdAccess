@@ -43,6 +43,11 @@ class OrcaTextSequenceTests(unittest.TestCase):
 			return sequence
 
 		namespace = {
+			"languageHandler": SimpleNamespace(
+				normalizeLanguage=lambda lang: {"en-us": "en_US", "de-de": "de_DE", "x-western": None}.get(
+					lang, lang
+				)
+			),
 			"keyLabels": SimpleNamespace(localizedKeyLabels={"control": "Steuerung", "delete": "Entfernen"}),
 			"orcaText": SimpleNamespace(keyParts=lambda value: tuple(value.split("_"))),
 			"SpeechSequence": list,
@@ -96,14 +101,22 @@ class OrcaTextSequenceTests(unittest.TestCase):
 				on,
 				";",
 				off,
-				reset,
+				self.output[0][7],
 				"processed:drei;  ",
 			],
 			self.output[0],
 		)
+		self.assertEqual("de", self.output[0][7].lang)
+		self.assertIsNone(reset.lang)
 		self.assertIs(mark, self.remapped[0][0][1])
 		self.assertIs(self.remote._sendIndex, self.remapped[0][1])
 		self.assertEqual("eins;", sequence[0])
+
+	def test_orca_languages_normalize_and_reset_without_mutating_wire_commands(self):
+		commands = [Language("en-us"), Language(None), Language("x-western")]
+		self.speak(self.remote, commands, 9, "none")
+		self.assertEqual(["en_US", "de", "de"], [item.lang for item in self.output[0]])
+		self.assertEqual(["en-us", None, "x-western"], [item.lang for item in commands])
 
 	def test_character_symbol_name_is_spoken_outside_character_mode(self):
 		self.symbols.processSpeechSymbol = lambda _language, text: {" ": "Leerzeichen", ";": "Semikolon"}.get(
