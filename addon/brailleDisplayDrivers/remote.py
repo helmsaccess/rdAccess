@@ -10,6 +10,8 @@ import inputCore
 from logHandler import log
 
 if typing.TYPE_CHECKING:
+	from gettext import gettext as _
+
 	from ..lib import detection, driver, nvdaCompat, protocol
 else:
 	addon: addonHandler.Addon = addonHandler.getCodeAddon()

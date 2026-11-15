@@ -80,8 +80,8 @@ match sysconfig.get_platform():
 		nvdaArchitecture = Architecture.AMD64
 	case "win-arm64":
 		nvdaArchitecture = Architecture.ARM64
-	case _:
-		raise RuntimeError(f"Unsupported platform: {_}")
+	case unsupportedPlatform:
+		raise RuntimeError(f"Unsupported platform: {unsupportedPlatform}")
 
 SYSTEM_ROOT = os.path.expandvars("%SYSTEMROOT%")
 if defaultArchitecture is Architecture.AMD64 and nvdaArchitecture is Architecture.X86:

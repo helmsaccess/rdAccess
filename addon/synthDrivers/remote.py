@@ -19,6 +19,8 @@ from logHandler import log
 from speech.commands import IndexCommand
 
 if typing.TYPE_CHECKING:
+	from gettext import gettext as _
+
 	from ..lib import driver, protocol
 	from ..lib.nvdaCompat import BRAILLE_AUTOMATIC_PORT as AUTOMATIC_PORT
 else:

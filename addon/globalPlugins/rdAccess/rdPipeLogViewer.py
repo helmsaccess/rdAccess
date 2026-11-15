@@ -8,6 +8,8 @@ import addonHandler
 from gui import logViewer
 
 if typing.TYPE_CHECKING:
+	from gettext import gettext as _
+
 	from ...lib import rdPipe
 else:
 	addon: addonHandler.Addon = addonHandler.getCodeAddon()

@@ -21,6 +21,8 @@ from hwIo.ioThread import IoThread
 from logHandler import log
 
 if typing.TYPE_CHECKING:
+	from gettext import gettext as _, pgettext
+
 	from ....lib import configuration, namedPipe, nvdaCompat, protocol
 else:
 	addon: addonHandler.Addon = addonHandler.getCodeAddon()

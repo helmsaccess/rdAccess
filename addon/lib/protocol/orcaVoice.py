@@ -8,7 +8,9 @@ from typing import Protocol
 
 class VoiceDriver(Protocol):
 	voice: str
-	availableVoices: Mapping[str, object]
+
+	@property
+	def availableVoices(self) -> Mapping[str, object]: ...
 
 
 class VoiceSelection:

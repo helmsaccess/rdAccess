@@ -136,3 +136,14 @@ segments receive NVDA's own `CHUNK_SEPARATOR`, matching its normal speech path:
 trimming during symbol processing must not concatenate words across index marks.
 The complete Windows/Python 3.13 regression suite now passes 247 tests. The live
 test profile has the text-processing code plus the subsequent focus correction.
+
+## Windows static validation
+
+The orca.15 source passes the full project `ty check` with ty 0.0.73,
+Python 3.13, wxPython 4.3.2 and pyserial 3.5 on Windows, resolving NVDA
+internals against the matching source tree. All 274 Windows unit tests also
+pass. Translation names injected by NVDA are declared only under
+`TYPE_CHECKING`; the voice catalog is a read-only protocol property. The
+settings category list is typed as accepting `SettingsPanel` subclasses.
+The unsupported-platform error now reports the actual platform value.
+These checks do not replace live RDP, hearing or physical Braille acceptance.

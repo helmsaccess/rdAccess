@@ -150,7 +150,10 @@ class RDGlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if configuredOperatingMode & configuration.OperatingMode.SERVER:
 			self.initializeOperatingModeServer()
 		config.post_configProfileSwitch.register(self._handlePostConfigProfileSwitch)
-		gui.settingsDialogs.NVDASettingsDialog.categoryClasses.append(
+		typing.cast(
+			list[type[gui.settingsDialogs.SettingsPanel]],
+			gui.settingsDialogs.NVDASettingsDialog.categoryClasses,
+		).append(
 			settingsPanel.RemoteDesktopSettingsPanel,
 		)
 		settingsPanel.RemoteDesktopSettingsPanel.post_onSave.register(
@@ -243,7 +246,10 @@ class RDGlobalPlugin(globalPluginHandler.GlobalPlugin):
 				settingsPanel.RemoteDesktopSettingsPanel.post_onSave.unregister(
 					self._handlePostConfigProfileSwitch,
 				)
-				gui.settingsDialogs.NVDASettingsDialog.categoryClasses.remove(
+				typing.cast(
+					list[type[gui.settingsDialogs.SettingsPanel]],
+					gui.settingsDialogs.NVDASettingsDialog.categoryClasses,
+				).remove(
 					settingsPanel.RemoteDesktopSettingsPanel,
 				)
 				config.post_configProfileSwitch.unregister(

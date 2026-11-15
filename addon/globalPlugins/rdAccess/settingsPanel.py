@@ -17,6 +17,8 @@ from .diagnostics import showDiagnosticsReport
 from .rdPipeLogViewer import RdPipeLogViewer
 
 if typing.TYPE_CHECKING:
+	from gettext import gettext as _
+
 	from ...lib import configuration, rdPipe
 else:
 	addon: addonHandler.Addon = addonHandler.getCodeAddon()

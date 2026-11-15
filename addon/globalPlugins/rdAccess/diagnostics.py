@@ -15,6 +15,8 @@ from utils.security import isRunningOnSecureDesktop
 
 addon: addonHandler.Addon = addonHandler.getCodeAddon()
 if typing.TYPE_CHECKING:
+	from gettext import gettext as _
+
 	from ...lib import (
 		configuration,
 		namedPipe,

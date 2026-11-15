@@ -3,11 +3,14 @@
 # License: GNU General Public License version 2.0 or later
 
 from enum import unique
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import addonHandler
 import config
 from utils.displayString import DisplayStringIntEnum, DisplayStringIntFlag
+
+if TYPE_CHECKING:
+	from gettext import gettext as _, pgettext
 
 addonHandler.initTranslation()
 ConfigT = dict[str, Any]
