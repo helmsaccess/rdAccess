@@ -191,7 +191,12 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 			# Orca waits for a correlated completion. Explicitly reject failed local
 			# synthesis rather than leaving its dispatcher blocked until timeout.
 			log.warning("Orca speech processing failed; rejecting remote utterance")
-			self._sendIndex(0, utterance)
+			try:
+				if utterance is not None and self._utterances.active == utterance:
+					# The manager may have queued indexes before synth.speak raised.
+					speech.speech._manager.cancel()
+			finally:
+				self._sendIndex(0, utterance)
 
 	def _speakSequence(
 		self,

@@ -77,9 +77,14 @@ class OrcaTextSequenceTests(unittest.TestCase):
 		self.speechApi = namespace["speech"]
 		self.symbols = namespace["characterProcessing"]
 		self.speak = namespace["_speak"]
-		self.remote = SimpleNamespace(
-			_utterances=SimpleNamespace(begin=self.begun.append, bind=lambda cb: cb), _sendIndex=object()
-		)
+		utterances = SimpleNamespace(active=None, bind=lambda cb: cb)
+
+		def begin(utterance):
+			self.begun.append(utterance)
+			utterances.active = utterance
+
+		utterances.begin = begin
+		self.remote = SimpleNamespace(_utterances=utterances, _sendIndex=object())
 
 		self.remote._speakSequence = MethodType(namespace["_speakSequence"], self.remote)
 
@@ -177,8 +182,11 @@ class OrcaTextSequenceTests(unittest.TestCase):
 		def fail(*_args, **_kwargs):
 			raise RuntimeError("private synthesizer text")
 
+		cancelled = []
+		self.speechApi.speech._manager.cancel = lambda: cancelled.append(True)
 		self.speechApi.speech._manager.speak = fail
 		self.speak(self.remote, ["fixed probe"], 31, "none")
+		self.assertEqual([True], cancelled)
 		self.assertEqual([(0, 31)], indices)
 		self.assertEqual(1, len(self.warnings))
 		self.assertNotIn("private", self.warnings[0])
@@ -194,6 +202,33 @@ class OrcaTextSequenceTests(unittest.TestCase):
 		with self.assertRaises(RuntimeError):
 			self.speak(self.remote, ["fixed probe"], 33)
 		self.assertEqual([], self.warnings)
+
+	def test_preparation_failure_does_not_cancel_another_utterance(self):
+		indices = []
+		self.remote._utterances.active = 40
+		self.remote._sendIndex = lambda *args: indices.append(args)
+		self.speechApi.speech._manager.cancel = lambda: self.fail("unrelated utterance cancelled")
+
+		def fail(*_args, **_kwargs):
+			raise ValueError("synthetic preparation failure")
+
+		self.speechApi.processText = fail
+		self.speak(self.remote, ["fixed probe"], 41, "none")
+		self.assertEqual([(0, 41)], indices)
+		self.assertEqual(40, self.remote._utterances.active)
+
+	def test_failed_local_cancel_still_rejects_remote_utterance(self):
+		indices = []
+		self.remote._sendIndex = lambda *args: indices.append(args)
+
+		def fail(*_args, **_kwargs):
+			raise RuntimeError("synthetic driver failure")
+
+		self.speechApi.speech._manager.speak = fail
+		self.speechApi.speech._manager.cancel = fail
+		with self.assertRaises(RuntimeError):
+			self.speak(self.remote, ["fixed probe"], 42, "none")
+		self.assertEqual([(0, 42)], indices)
 
 
 class OrcaCommandValidationTests(unittest.TestCase):
