@@ -51,7 +51,11 @@ modifiers pending, dots and editing gestures stay in NVDA's native keyboard
 emulation path. Dots use NVDA's modifier-aware translation; Enter and Backspace
 retain NVDA's own editing and buffer behavior. mstsc carries the resulting
 keyboard input. Panning and routing still use the semantic channel
-and do not consume a pending modifier. End-to-end modifier acceptance is pending.
+and do not consume a pending modifier. In the isolated NVDA 2026.3/mstsc to
+Orca 51.1/GTK test, virtual Control followed by dot 1 selected all 100 known
+characters. The next unmodified dot 1 replaced the selection with `a`, confirming
+that Control was consumed. Other modifier combinations and physical hardware
+remain unverified.
 
 `orcaBrailleDimensions` is an atomic `[columns, rows]` attribute. The Linux peer
 requests it during negotiation and heartbeat; zero dimensions mean no local
