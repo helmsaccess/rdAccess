@@ -183,6 +183,26 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 		voice: str | None = None,
 		voiceDefault: bool = False,
 	):
+		try:
+			self._speakSequence(sequence, utterance, punctuation, key, character, voice, voiceDefault)
+		except Exception:
+			if punctuation is None and not (key or character or voice is not None or voiceDefault):
+				raise
+			# Orca waits for a correlated completion. Explicitly reject failed local
+			# synthesis rather than leaving its dispatcher blocked until timeout.
+			log.warning("Orca speech processing failed; rejecting remote utterance")
+			self._sendIndex(0, utterance)
+
+	def _speakSequence(
+		self,
+		sequence: SpeechSequence,
+		utterance: int | None = None,
+		punctuation: str | None = None,
+		key: bool = False,
+		character: bool = False,
+		voice: str | None = None,
+		voiceDefault: bool = False,
+	):
 		if (voice is not None or voiceDefault) and not self._selectOrcaVoice(voice):
 			self._sendIndex(0, utterance)
 			return

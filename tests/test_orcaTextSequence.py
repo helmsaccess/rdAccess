@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 
 
 class Language:
@@ -26,13 +26,16 @@ class OrcaTextSequenceTests(unittest.TestCase):
 		)
 		tree = ast.parse(path.read_text())
 		cls = next(node for node in tree.body if isinstance(node, ast.ClassDef))
-		method = next(
-			node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "_speak"
-		)
+		methods = [
+			node
+			for node in cls.body
+			if isinstance(node, ast.FunctionDef) and node.name in ("_speak", "_speakSequence")
+		]
 		self.processed = []
 		self.output = []
 		self.remapped = []
 		self.begun = []
+		self.warnings = []
 
 		def process(language, text, level):
 			self.processed.append((language, text, level))
@@ -43,6 +46,7 @@ class OrcaTextSequenceTests(unittest.TestCase):
 			return sequence
 
 		namespace = {
+			"log": SimpleNamespace(warning=self.warnings.append),
 			"languageHandler": SimpleNamespace(
 				normalizeLanguage=lambda lang: {"en-us": "en_US", "de-de": "de_DE", "x-western": None}.get(
 					lang, lang
@@ -69,13 +73,15 @@ class OrcaTextSequenceTests(unittest.TestCase):
 			"protocol": SimpleNamespace(speech=SimpleNamespace(remapIndexesToCallbacks=remap)),
 			"Spri": SimpleNamespace(NORMAL=0),
 		}
-		exec(compile(ast.Module(body=[method], type_ignores=[]), str(path), "exec"), namespace)  # noqa: S102
+		exec(compile(ast.Module(body=methods, type_ignores=[]), str(path), "exec"), namespace)  # noqa: S102
 		self.speechApi = namespace["speech"]
 		self.symbols = namespace["characterProcessing"]
-		self.speak = namespace[method.name]
+		self.speak = namespace["_speak"]
 		self.remote = SimpleNamespace(
 			_utterances=SimpleNamespace(begin=self.begun.append, bind=lambda cb: cb), _sendIndex=object()
 		)
+
+		self.remote._speakSequence = MethodType(namespace["_speakSequence"], self.remote)
 
 	def test_windows_sequence_unchanged_without_opt_in(self):
 		sequence = ["already processed", object()]
@@ -163,6 +169,31 @@ class OrcaTextSequenceTests(unittest.TestCase):
 	def test_none_is_processed_not_treated_as_opt_out(self):
 		self.speak(self.remote, ["a;b"], 9, "none")
 		self.assertEqual([("de", "a;b", 0)], self.processed)
+
+	def test_orca_synth_failure_rejects_current_utterance_without_text_logging(self):
+		indices = []
+		self.remote._sendIndex = lambda *args: indices.append(args)
+
+		def fail(*_args, **_kwargs):
+			raise RuntimeError("private synthesizer text")
+
+		self.speechApi.speech._manager.speak = fail
+		self.speak(self.remote, ["fixed probe"], 31, "none")
+		self.assertEqual([(0, 31)], indices)
+		self.assertEqual(1, len(self.warnings))
+		self.assertNotIn("private", self.warnings[0])
+		self.speechApi.speech._manager.speak = lambda seq, **_kw: self.output.append(seq)
+		self.speak(self.remote, ["next probe"], 32, "none")
+		self.assertEqual(1, len(self.output))
+
+	def test_windows_synth_failure_keeps_existing_exception_path(self):
+		def fail(*_args, **_kwargs):
+			raise RuntimeError("synthetic failure")
+
+		self.speechApi.speech._manager.speak = fail
+		with self.assertRaises(RuntimeError):
+			self.speak(self.remote, ["fixed probe"], 33)
+		self.assertEqual([], self.warnings)
 
 
 class OrcaCommandValidationTests(unittest.TestCase):
