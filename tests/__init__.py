@@ -16,11 +16,12 @@ can be imported without a running NVDA instance:
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-_NVDA_SOURCE = (_REPO_ROOT.parent / "nvda" / "source").resolve()
+_NVDA_SOURCE = Path(os.environ.get("NVDA_SOURCE", _REPO_ROOT.parent / "nvda" / "source")).resolve()
 if not (_NVDA_SOURCE / "baseObject.py").is_file():
 	raise RuntimeError(
 		"The unit tests require an NVDA source checkout in a directory next to this repository. "

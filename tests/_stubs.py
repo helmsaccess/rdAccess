@@ -17,10 +17,9 @@ import gettext
 import importlib
 import sys
 import types
-from pathlib import Path
 from typing import Any
 
-_NVDA_SOURCE = Path(__file__).resolve().parent.parent.parent / "nvda" / "source"
+from . import _NVDA_SOURCE
 
 
 class FakeLogger:

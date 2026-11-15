@@ -21,7 +21,7 @@ from baseObject import AutoPropertyObject
 from hwIo.base import IoBase
 from logHandler import log
 
-from . import legacy
+from . import legacy, utterances
 from .braille import BrailleAttribute, BrailleCommand
 from .legacy import ATTRIBUTE_SEPARATOR, GenericCommand
 from .messages import (
@@ -58,6 +58,7 @@ __all__ = [
 	"attributeSender",
 	"commandHandler",
 	"legacy",
+	"utterances",
 ]
 
 addon: addonHandler.Addon = addonHandler.getCodeAddon()
