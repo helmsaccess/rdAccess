@@ -140,6 +140,13 @@ class OrcaTextSequenceTests(unittest.TestCase):
 		self.assertEqual([*spelling, mark], self.output[-1])
 		self.assertEqual([], self.processed)
 
+	def test_default_voice_flag_restores_before_speaking(self):
+		selected = []
+		self.remote._selectOrcaVoice = lambda voice: selected.append(voice) or True
+		self.speak(self.remote, ["local default"], 13, voiceDefault=True)
+		self.assertEqual([None], selected)
+		self.assertEqual([["local default"]], self.output)
+
 	def test_none_is_processed_not_treated_as_opt_out(self):
 		self.speak(self.remote, ["a;b"], 9, "none")
 		self.assertEqual([("de", "a;b", 0)], self.processed)
@@ -181,3 +188,34 @@ class OrcaCommandValidationTests(unittest.TestCase):
 		# Ordinary Windows speech is not constrained by the SSIP key label limit.
 		command(remote, ["x" * 200], 14)
 		self.assertEqual(2, len(queued))
+
+
+class OrcaVoiceSelectionTests(unittest.TestCase):
+	def test_permission_and_current_catalog_gate_voice_change(self):
+		path = (
+			Path(__file__).resolve().parents[1]
+			/ "addon/globalPlugins/rdAccess/handlers/remoteSpeechHandler.py"
+		)
+		tree = ast.parse(path.read_text())
+		cls = next(node for node in tree.body if isinstance(node, ast.ClassDef))
+		method = next(
+			node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "_selectOrcaVoice"
+		)
+		allowed = [False]
+		namespace = {
+			"configuration": SimpleNamespace(getDriverSettingsManagement=lambda: allowed[0]),
+			"log": SimpleNamespace(warning=lambda _message: None),
+		}
+		exec(compile(ast.Module(body=[method], type_ignores=[]), str(path), "exec"), namespace)  # noqa: S102
+		driver = SimpleNamespace(voice="old", availableVoices={"new": object()})
+		from lib.protocol.orcaVoice import VoiceSelection
+
+		remote = SimpleNamespace(_driver=driver, _orcaVoices=VoiceSelection())
+		select = namespace[method.name]
+		self.assertFalse(select(remote, "new"))
+		self.assertEqual("old", driver.voice)
+		allowed[0] = True
+		self.assertFalse(select(remote, "stale"))
+		self.assertEqual("old", driver.voice)
+		self.assertTrue(select(remote, "new"))
+		self.assertEqual("new", driver.voice)

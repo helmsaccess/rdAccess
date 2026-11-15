@@ -23,13 +23,14 @@ from ._remoteHandler import RemoteHandler
 
 if typing.TYPE_CHECKING:
 	from ....lib import configuration, protocol
-	from ....lib.protocol import orcaText
+	from ....lib.protocol import orcaText, orcaVoice
 else:
 	import addonHandler
 
 	addon: addonHandler.Addon = addonHandler.getCodeAddon()
 	configuration = addon.loadModule("lib.configuration")
 	orcaText = addon.loadModule("lib.protocol.orcaText")
+	orcaVoice = addon.loadModule("lib.protocol.orcaVoice")
 	protocol = addon.loadModule("lib.protocol")
 
 
@@ -41,6 +42,7 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 
 	def __init__(self, ioThread: IoThread, pipeName: str):
 		self._orcaSerial = next(_connectionSerials)
+		self._orcaVoices = orcaVoice.VoiceSelection()
 		log.debug("ORCA_REMOTE init %s", self._orcaSerial)
 		self._sessionReady = False
 		self._speechTerminated = False
@@ -113,6 +115,14 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 			languages = {synth.language}
 		return protocol.speech.encodeAvailableLanguages(languages)
 
+	@protocol.attributeSender("orcaVoiceDefaults")
+	def _outgoing_orcaVoiceDefaults(self) -> bool:
+		return True
+
+	@protocol.attributeSender("orcaVoiceSelection")
+	def _outgoing_orcaVoiceSelection(self) -> bool:
+		return True
+
 	@protocol.attributeSender("orcaCharacterProcessing")
 	def _outgoing_orcaCharacterProcessing(self) -> bool:
 		return True
@@ -133,7 +143,13 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 		orcaPunctuation: object = None,
 		orcaKey: bool = False,
 		orcaCharacter: bool = False,
+		orcaVoice: str | None = None,
+		orcaVoiceDefault: bool = False,
 	):
+		if type(orcaVoiceDefault) is not bool or (orcaVoiceDefault and orcaVoice is not None):
+			raise ValueError("Invalid Orca default voice flag")
+		if orcaVoice is not None and (not isinstance(orcaVoice, str) or not 0 < len(orcaVoice) <= 512):
+			raise ValueError("Invalid Orca voice identifier")
 		if type(orcaCharacter) is not bool or (orcaCharacter and orcaKey):
 			raise ValueError("Invalid Orca character flag")
 		if type(orcaKey) is not bool:
@@ -151,6 +167,8 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 			orcaText.punctuation(orcaPunctuation),
 			orcaKey,
 			orcaCharacter,
+			orcaVoice,
+			orcaVoiceDefault,
 			_immediate=True,
 		)
 
@@ -161,7 +179,12 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 		punctuation: str | None = None,
 		key: bool = False,
 		character: bool = False,
+		voice: str | None = None,
+		voiceDefault: bool = False,
 	):
+		if (voice is not None or voiceDefault) and not self._selectOrcaVoice(voice):
+			self._sendIndex(0, utterance)
+			return
 		if punctuation is not None or key or character:
 			level = getattr(characterProcessing.SymbolLevel, (punctuation or "none").upper())
 			language = speech.getCurrentLanguage()
@@ -183,11 +206,9 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 							labels.append(characterProcessing.processSpeechSymbol(language, part))
 						else:
 							labels.append(keyLabels.localizedKeyLabels.get(part, part))
-					if characterMode:
-						processed.append(CharacterModeCommand(False))
+					processed.extend([CharacterModeCommand(False)] if characterMode else [])
 					processed.append(" ".join(labels) + speech.speech.CHUNK_SEPARATOR)
-					if characterMode:
-						processed.append(CharacterModeCommand(True))
+					processed.extend([CharacterModeCommand(True)] if characterMode else [])
 					continue
 				if isinstance(item, str) and characterMode and len(item) == 1:
 					# NVDA spelling names symbols before enabling synth character mode.
@@ -213,6 +234,13 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 		speech.speech._speechState.isPaused = False
 		speech.speech._speechState.beenCanceled = False
 		speech.speech._manager.speak(sequence, priority=Spri.NORMAL)
+
+	def _selectOrcaVoice(self, voice: str | None) -> bool:
+		try:
+			return self._orcaVoices.select(self._driver, voice, configuration.getDriverSettingsManagement())
+		except Exception:
+			log.warning("Orca voice selection failed")
+			return False
 
 	def _sendIndex(self, index: int, utterance: int | None = None):
 		if index == 0:
