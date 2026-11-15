@@ -72,3 +72,47 @@ class OrcaBrailleFocusTests(unittest.TestCase):
 		self.perform(self.remote)
 		self.assertEqual([[1, 2, 3, 4]], self.writes)
 		self.assertIsNone(self.remote._queuedWrite)
+
+
+class OrcaDisplayReplacementTests(unittest.TestCase):
+	def test_only_orca_replays_cached_cells_after_driver_replacement(self):
+		path = (
+			Path(__file__).resolve().parents[1]
+			/ "addon/globalPlugins/rdAccess/handlers/remoteBrailleHandler.py"
+		)
+		cls = next(node for node in ast.parse(path.read_text()).body if isinstance(node, ast.ClassDef))
+		method = next(
+			node
+			for node in cls.body
+			if isinstance(node, ast.FunctionDef) and node.name == "_handleDriverChanged"
+		)
+		base = type("Base", (), {"_handleDriverChanged": lambda _self, _display: None})
+		stub = ast.ClassDef(
+			name="Handler",
+			bases=[ast.Name(id="Base", ctx=ast.Load())],
+			keywords=[],
+			body=[method],
+			decorator_list=[],
+		)
+		namespace = {
+			"Base": base,
+			"nvdaCompat": SimpleNamespace(BrailleDisplayDriver=object),
+			"protocol": SimpleNamespace(BrailleAttribute=SimpleNamespace(GESTURE_MAP="gestureMap")),
+		}
+		tree = ast.fix_missing_locations(ast.Module(body=[stub], type_ignores=[]))
+		exec(compile(tree, str(path), "exec"), namespace)  # noqa: S102
+		for orca in (False, True):
+			queued = []
+			remote = namespace["Handler"]()
+			remote._handleDisplayDimensionChanges = lambda: None
+			remote._attributeSenderStore = lambda *_args, **_kwargs: None
+			remote._attributeValueProcessor = SimpleNamespace(
+				getValue=lambda *_args, flag=orca, **_kwargs: flag
+			)
+			remote._performLocalWriteCells = object()
+			remote._queueFunctionOnMainThread = lambda *args, target=queued, **kwargs: target.append((
+				args,
+				kwargs,
+			))
+			remote._handleDriverChanged(SimpleNamespace(gestureMap=object()))
+			self.assertEqual([((remote._performLocalWriteCells,), {})] if orca else [], queued)

@@ -197,6 +197,10 @@ class RemoteBrailleHandler(RemoteHandler[nvdaCompat.BrailleDisplayDriver]):
 		self._handleDisplayDimensionChanges()
 		super()._handleDriverChanged(display)
 		self._attributeSenderStore(protocol.BrailleAttribute.GESTURE_MAP, gestureMap=display.gestureMap)
+		if self._attributeValueProcessor.getValue("orcaBrailleInput", fallBackToDefault=True) is True:
+			# A same-size replacement does not cause Orca to send unchanged cells again.
+			# Restore after NVDA finishes initializing/clearing the new display.
+			self._queueFunctionOnMainThread(self._performLocalWriteCells)
 
 	def _handleDisplayDimensionChanges(self):
 		if self._attributeValueProcessor.getValue("orcaBrailleInput", fallBackToDefault=True) is True:
