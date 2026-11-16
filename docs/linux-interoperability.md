@@ -87,7 +87,8 @@ uv run python tools/build-release.py
 Run in the normal development environment. The wrapper invokes the official
 SCons build, checks the manifest against canonical `buildVars.py`, verifies all
 three packaged RD Pipe DLLs byte-for-byte against the existing source-tree
-artifacts and rejects bytecode caches. It writes
+artifacts, verifies CRC integrity of every archive entry and rejects bytecode caches.
+A failed SCons build or archive validation leaves the previous distribution unchanged. It writes
 `dist/rdAccess-<version>.nvda-addon` and `dist/SHA256SUMS`, with `<version>`
 read from `addon_version` in `buildVars.py`. The checksum file identifies the
 current distributable without duplicating its version in these instructions.

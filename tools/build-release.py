@@ -24,6 +24,8 @@ def main() -> None:
 	filename = f"{name}-{version}.nvda-addon"
 	source = ROOT / filename
 	with zipfile.ZipFile(source) as archive:
+		if archive.testzip() is not None:
+			raise ValueError("CRC verification failed for the distributable add-on")
 		manifest = archive.read("manifest.ini").decode("utf-8-sig")
 		if not re.search(rf"^version\s*=\s*{re.escape(version)}\s*$", manifest, re.MULTILINE):
 			raise ValueError("SCons manifest version does not match buildVars.py")
