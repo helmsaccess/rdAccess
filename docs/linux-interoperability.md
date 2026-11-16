@@ -312,8 +312,14 @@ request to remain identical. Both requests subsequently complete in order.
 The sibling Orca repository owns the bounded actor/controller fixtures and
 measured evidence in `docs/paritaet.md`.
 
-Pause/resume before cancellation has an unresolved observation: one client snapshot
-still held the cancelled pending request. Later runs pass, but this does not explain
-the earlier observation or prove the output-module BEGIN/STOP/PAUSE ordering contract.
+One earlier pause/resume cancellation snapshot still held the cancelled pending
+request; its precise cause remains unproven. A separate output-module contract defect
+has now been fixed in the Orca backend: a terminal event for an unstarted request
+first emits the required BEGIN, without inventing text progress. The real Dispatcher
+and live RDP tests cover the resulting SSIP event translation. OneCore and eSpeak
+pass concurrent pause/resume/cancel with the updated private server. In the eSpeak
+run, both connections actually had utterance ID 40; cancelling the pending owner's
+40 left the other owner's active 40 unchanged. The ordinary neighbour retained its
+previous backend, so this is not a full repeat of all tests on two updated servers.
 Cross-session Braille focus/routing, single-session connection loss, additional
 Win→Win streaming cases, human hearing and physical Braille remain open.
