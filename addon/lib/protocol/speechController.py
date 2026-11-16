@@ -126,3 +126,13 @@ class RemoteSpeechController:
 		if request is not None:
 			self._queue.complete(request)
 			self._remove(RemovedSpeech(request, ()))
+
+	@property
+	def hasWork(self) -> bool:
+		return self._queue.hasWork
+
+	def isActive(self, request: SpeechRequest[SpeechWork]) -> bool:
+		return self._queue.active is request
+
+	def clear(self, *, backendAlreadyStopped: bool = False) -> None:
+		self._remove(self._queue.clear(), stop=not backendAlreadyStopped)

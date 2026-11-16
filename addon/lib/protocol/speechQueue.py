@@ -88,3 +88,14 @@ class RemoteSpeechQueue[PayloadT]:
 		removed = self.cancel(owner)
 		self._paused = [paused for paused in self._paused if paused is not owner]
 		return removed
+
+	@property
+	def hasWork(self) -> bool:
+		return self.active is not None or bool(self._pending)
+
+	def clear(self) -> RemovedSpeech[PayloadT]:
+		removed = RemovedSpeech(self.active, tuple(self._pending))
+		self.active = None
+		self._pending.clear()
+		self._paused.clear()
+		return removed

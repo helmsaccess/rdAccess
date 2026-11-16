@@ -213,8 +213,8 @@ A failed submission is stopped and rejected before another request is submitted.
 
 Ten queue tests and fifteen controller tests cover correlation reuse, stale completion,
 FIFO order, pause, retirement, overload, local speech, partial synthesis failure
-and reentrant notifications. The full Windows/Python 3.13 suite passes 305 tests,
-with all 69 addon/test Python sources byte-checked against the control checkout.
+and reentrant notifications. The full Windows/Python 3.13 suite passes 317 tests,
+with all 71 addon/test Python sources byte-checked against the control checkout.
 Full ty validation also passes. Controller tests use an observable backend double;
 this is not a live NVDA or parallel-RDP acceptance claim. Neither module is yet
 connected to the installed handler.
@@ -230,13 +230,29 @@ these contracts. Before the fix, the synchronous-completion case demonstrably
 cancelled new local output, and an initial notification failure skipped later
 removed requests' notifications.
 
-The native adapter must distinguish its own exact `pre_speechQueued` submission
-from local speech, rather than suppress all notifications during voice preparation.
-The checked NVDA manager invokes this hook before inserting the new sequence.
-Pumping must occur outside manager callbacks and wait for both queued and speaking
-work to finish. Native user cancellation, synthesizer replacement and handler
-retirement still need adapter wiring and regression coverage. Retirement cleanup
-must run even after the handler's normal queued-work guard rejects new work.
-The experimental, configurable `_CancellableSpeechCommand` is not an unconditional
-cancellation contract. No NVDA manager methods or native pending queues have been
-replaced or patched by this work.
+`lib.speechAdapter.NativeSpeechAdapter` now implements that native boundary,
+using `pre_speechQueued`, `speechCanceled`, `synthChanged` and `core.callLater`.
+It recognizes only the exact sequence it submits itself. Native speech emitted
+during preparation therefore remains observable and retires the obsolete remote
+request before submission. Existing progress commands are mapped through the
+normal NVDA callback commands; delayed callbacks from retired requests are ignored.
+Native cancellation rejects all previously queued remote requests without a second
+synth cancel. Synthesizer replacement likewise discards old work without cancelling
+output from the new synthesizer.
+
+The adapter queries the checked NVDA manager's `_hasNoMoreSpeech()` and
+`_synthStillSpeaking()` methods and waits while native speech is paused or not yet
+initialized. Its 20 ms timer exists only while work remains. Closing removes hooks,
+stops the timer and retires owned work. Dispatch errors are logged without exception
+text, which can contain private utterance content. Twelve adapter regressions use
+real NVDA extension points and speech callback commands with controlled manager
+and timer boundaries. They do not prove live synthesizer behavior.
+
+The RDP handler does not yet instantiate this adapter. Final wiring must retain
+one shared instance for all connections, dispatch retirement on the main thread
+even after a handler's queued-work guard closes, and close the adapter with client
+mode. Existing handler completion hooks must be reconciled with the adapter to
+avoid duplicate completions. Win→Win streaming and actual simultaneous RDP sessions
+still require validation. The experimental, configurable `_CancellableSpeechCommand`
+is not used. No NVDA manager methods or native pending queues have been replaced
+or patched by this work.
