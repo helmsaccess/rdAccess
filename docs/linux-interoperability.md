@@ -262,7 +262,8 @@ Six handler/adapter regressions exercise the actual handler methods, adapter,
 controller and queue, with observable NVDA manager and timer boundaries. Existing
 speech-text preparation coverage remains; synthesis failure/rejection checks now
 exercise the integrated adapter instead of the removed direct-manager path.
-Win→Win streaming and actual simultaneous RDP sessions still require validation.
+The bounded Win→Win reference sequence now passes (see below); simultaneous
+RDP sessions and additional streaming edge cases still require validation.
 The experimental, configurable `_CancellableSpeechCommand` is not used. No NVDA
 manager methods or native pending queues have been replaced or patched.
 
@@ -285,6 +286,21 @@ Linux test processes and temporary credentials were removed; production NVDA
 and regular XRDP were preserved. Orca.17 remains outside the addon directory as
 the test-profile rollback.
 
-Actual simultaneous RDP sessions, Win→Win streaming with this adapter, native
+The real Windows reference path was also rerun with the orca.18 client and an
+unchanged orca.15 server. Both OneCore and eSpeak passed baseline speech,
+cancel/replacement, stable pause and all eight continuation marks. The fixed
+80-cell Braille pattern reached the client. The canonical reference fixture was
+byte-checked before use. OneCore completed at 49.953 seconds and eSpeak at
+34.620 seconds from fixture initialization; eSpeak retained its grouped marks.
+
+An initial attempt failed because mstsc started before NVDA registered the DVC.
+It had no loaded `rd_pipe.dll`, and both server drivers failed channel opening
+with error 31. Only after confirming registration and starting a new mstsc
+process was the DLL observed loaded; the two successful runs followed. This is
+an explicit test-start ordering requirement, not a successful cold-start test.
+The reference VM was shut down and verified off afterward. The temporary proxy,
+its account and SELinux overrides, credentials and outer RDP client were removed.
+
+Actual simultaneous RDP sessions, additional Win→Win streaming cases, native
 NVDA speech when leaving full-screen RDP, human hearing and physical Braille
 remain separate acceptance requirements. These results do not close them.
