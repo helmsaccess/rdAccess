@@ -26,12 +26,9 @@ class NativeSpeechBackend:
 	def idle(self) -> bool:
 		manager = speech.speech._manager
 		state = speech.speech._speechState
-		return (
-			state is not None
-			and manager._hasNoMoreSpeech()
-			and not manager._synthStillSpeaking()
-			and not state.isPaused
-		)
+		# Shift can leave the native pause flag set after the manager is empty.
+		# Actual paused native output still blocks through the two manager checks.
+		return state is not None and manager._hasNoMoreSpeech() and not manager._synthStillSpeaking()
 
 	def cancel(self) -> None:
 		speech.speech._manager.cancel()
@@ -87,6 +84,11 @@ class NativeSpeechAdapter:
 				state = speech.speech._speechState
 				if state is None:
 					raise RuntimeError("NVDA speech is not initialized")
+				if state.isPaused:
+					speech.pauseSpeech(False)
+					# Pause observers may queue native speech or replace the synth.
+					if not self._controller.isActive(request):
+						return
 				state.isPaused = False
 				state.beenCanceled = False
 				speech.speech._manager.speak(prepared, priority=Spri.NORMAL)

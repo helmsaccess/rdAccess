@@ -142,11 +142,10 @@ test profile has the text-processing code plus the subsequent focus correction.
 
 ## Windows static validation
 
-The orca.18 speech source passes the full project `ty check` with ty 0.0.73,
-Python 3.13, wxPython 4.2.4 and pyserial 3.5 on Windows, resolving NVDA
-internals against the matching source tree. All 324 Windows unit tests also
-pass; all 72 Python files under `addon/` and `tests/` were byte-checked against the control
-checkout before the final test run. Translation names injected by NVDA are declared only under
+The orca.19 speech source passes the full project `ty check` with cached ty 0.0.73,
+Python 3.13, wxPython 4.3.2 and pyserial 3.5 on Windows, resolving NVDA
+internals against the matching source tree. All 329 Windows unit tests also
+pass against a newly transferred archive of the current public source files. Translation names injected by NVDA are declared only under
 `TYPE_CHECKING`; the voice catalog is a read-only protocol property. The
 settings category list is typed as accepting `SettingsPanel` subclasses.
 The unsupported-platform error now reports the actual platform value.
@@ -242,12 +241,27 @@ synth cancel. Synthesizer replacement likewise discards old work without cancell
 output from the new synthesizer.
 
 The adapter queries the checked NVDA manager's `_hasNoMoreSpeech()` and
-`_synthStillSpeaking()` methods and waits while native speech is paused or not yet
-initialized. Its 20 ms timer exists only while work remains. Closing removes hooks,
-stops the timer and retires owned work. Dispatch errors are logged without exception
-text, which can contain private utterance content. Twelve adapter regressions use
-real NVDA extension points and speech callback commands with controlled manager
-and timer boundaries. They do not prove live synthesizer behavior.
+`_synthStillSpeaking()` methods and waits while native output is queued, still
+speaking, or not yet initialized. A pause flag on an otherwise empty manager no
+longer blocks new remote speech: orca.19 resumes the synthesizer through
+`pauseSpeech(False)` before submission and rechecks request ownership after
+pause observers run. Actual paused native output and explicitly paused remote
+owners remain blocked. Its 20 ms timer exists only while work remains. Closing
+removes hooks, stops the timer and retires owned work. Dispatch errors are logged
+without exception text, which can contain private utterance content. Sixteen
+adapter regressions cover the native boundary, including new native speech
+triggered during resume. The fixture initializes protocol imports before its
+narrow adapter stubs, so these tests also run independently of suite order.
+
+The empty-pause bug was observed after real RDP Shift+H: the native manager was
+empty, its synth was idle, `isPaused` was true, and a remote request remained
+pending with no active request or paused remote owner. The new regression fails
+against orca.18. With the corrected adapter, an isolated live probe deliberately
+paused the empty native manager, then sent the fixed SSIP message “Ende der Probe”
+over the real RDP channel. NVDA's `pre_synthSpeak` observed the text, SSIP reported
+BEGIN and END, and the final queue was empty and unpaused. This proves the
+specific recovery path, not complete browser acceptance or human hearing.
+The independent Orca SayAll focus race remains under investigation.
 
 The RDP handler now lazily obtains one shared adapter for all connections.
 Speech preparation returns a sequence; only the adapter submits it to NVDA.

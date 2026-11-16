@@ -76,6 +76,8 @@ class AdapterFixture:
 		path = Path(__file__).resolve().parents[1] / "addon/lib/speechAdapter.py"
 		spec = importlib.util.spec_from_file_location("lib._speechAdapterTest", path)
 		module = importlib.util.module_from_spec(spec)
+		# Load protocol dependencies before narrowing the native adapter stubs.
+		importlib.import_module("lib.protocol.speech")
 		with patch.dict(sys.modules, modules):
 			spec.loader.exec_module(module)
 		self.adapterModule = module
@@ -206,6 +208,48 @@ class SpeechAdapterTests(AdapterFixture, unittest.TestCase):
 		self.tick()
 		self.assertFalse(self.state.isPaused)
 		self.assertEqual([], self.events)
+
+	def test_empty_native_pause_does_not_strand_new_remote_speech(self):
+		self.state.isPaused = True
+		self.submit(self.a, "A")
+		self.tick()
+		self.assertEqual("A", self.queued[0][0])
+		self.assertEqual([("pause", False)], self.events)
+		self.assertFalse(self.state.isPaused)
+		self.finish()
+		self.assertEqual([("A", 7), ("A", 0)], self.indices)
+
+	def test_paused_native_output_is_not_resumed_by_pending_remote_speech(self):
+		self.manager.speak(["native"], 0)
+		self.state.isPaused = True
+		self.submit(self.a, "A")
+		self.tick()
+		self.assertEqual([["native"]], self.queued)
+		self.assertEqual([], self.events)
+		self.assertTrue(self.state.isPaused)
+
+	def test_explicit_remote_pause_keeps_pending_owner_paused(self):
+		self.state.isPaused = True
+		self.submit(self.a, "A")
+		self.adapter.pause(self.a, True)
+		self.tick()
+		self.assertEqual([], self.queued)
+		self.assertEqual([], self.events)
+		self.assertTrue(self.state.isPaused)
+
+	def test_native_speech_during_empty_pause_resume_retires_remote_request(self):
+		self.state.isPaused = True
+		original = self.speechApi.pauseSpeech
+
+		def resume(switch):
+			original(switch)
+			self.manager.speak(["native resume event"], 0)
+
+		self.speechApi.pauseSpeech = resume
+		self.submit(self.a, "A")
+		self.tick()
+		self.assertEqual([["native resume event"]], self.queued)
+		self.assertEqual([("A", 0)], self.indices)
 
 	def test_uninitialized_speech_does_not_start_remote_work(self):
 		self.speechApi.speech._speechState = None
