@@ -160,5 +160,11 @@ changes; refreshing permissions on the same instance preserves active speech.
 This avoids falsely telling Orca that a still-running utterance has ended.
 Initial connection and a real synthesizer replacement keep their completion
 notification. Three focused regressions cover these cases; the old code fails
-the same-driver refresh and repeated-refresh checks. A live mid-utterance
-permission change over RDP remains required before release acceptance.
+the same-driver refresh and repeated-refresh checks. Live RDP tests with OneCore
+and eSpeak also pass: both enabling and revoking the permission are acknowledged
+within the first four seconds, while all four progress marks and the normal end
+arrive later (about 26 and 19 seconds respectively). OneCore's active request ID
+stays unchanged through both updates. The previous permission is restored after
+each test. This does not prove other simultaneous synthesizer changes or human
+audio acceptance. Details and test-controller timing gates are maintained in the
+sibling Orca project's `docs/paritaet.md`.
