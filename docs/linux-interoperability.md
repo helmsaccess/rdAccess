@@ -181,6 +181,33 @@ behavior. The normal disconnection notifications remain unchanged.
 Three regression cases execute the actual protocol queue and speech termination
 methods. The previous version fails both closed-handler cases; the new version
 passes, including independent work for a new handler. This covers work not yet
-started at termination, not cancellation of a callback already executing. A live
-RDP teardown/reconnect check of this version remains pending; the installed test
-profile still runs orca.16.
+started at termination, not cancellation of a callback already executing. The isolated test profile now runs orca.17. A live injection into the existing
+broken-pipe path closed the actual channel: queued marker and pause callbacks
+were discarded, and a follow-up SSIP request completed with all three marks
+without restarting NVDA or mstsc. The Braille handler still reported 80 cells.
+This controlled channel failure is not a physical network-loss test.
+
+## Pending integration: independent remote speech ownership
+
+`lib.protocol.speechQueue.RemoteSpeechQueue` is a bounded main-thread queue for
+connection-owned requests. It is not yet used by `RemoteSpeechHandler` and is
+not a fix in the installed orca.17 package. Current handlers still cancel and
+pause NVDA's shared output globally. Per-handler correlation alone does not
+isolate simultaneously connected sessions.
+
+The queue compares connection and request identities, rather than assuming that
+utterance numbers are globally unique. Cancellation returns the affected active
+request separately from removed pending requests. The adapter must stop that
+active backend request before taking the next one. Pausing a pending connection
+never returns another connection's active request; paused pending work does not
+block unpaused peers. Retirement clears only the retiring connection's work and
+pause state. A fixed pending-request limit rejects overload explicitly.
+
+Ten regression cases cover ownership, correlation reuse, stale completion,
+FIFO order, pause, retirement and overload. The full Windows/Python 3.13 suite
+passes 290 tests, with all 67 addon/test Python sources byte-checked against the
+control checkout. Full ty validation also passes. Integration still requires
+coordination with native NVDA speech: a global manager cancel must not discard
+local or other-session work. Native speech events and synthesizer completion
+must be checked before adopting an adapter; the experimental, configurable
+`_CancellableSpeechCommand` is not an unconditional cancellation contract.
