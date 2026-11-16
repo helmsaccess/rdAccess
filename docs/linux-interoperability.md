@@ -88,7 +88,9 @@ Run in the normal development environment. The wrapper invokes the official
 SCons build, checks the manifest against canonical `buildVars.py`, verifies all
 three packaged RD Pipe DLLs byte-for-byte against the existing source-tree
 artifacts and rejects bytecode caches. It writes
-`dist/rdAccess-2.0.5-orca.6.nvda-addon` and `dist/SHA256SUMS`.
+`dist/rdAccess-<version>.nvda-addon` and `dist/SHA256SUMS`, with `<version>`
+read from `addon_version` in `buildVars.py`. The checksum file identifies the
+current distributable without duplicating its version in these instructions.
 
 For the packaging-only build on the Linux control host, the already cached
 minimal environment was sufficient:
