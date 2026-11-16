@@ -62,13 +62,19 @@ class RemoteSpeechController:
 		self._submitting = True
 		try:
 			request.payload.start(lambda: self._complete(request))
-		except Exception:
-			# A failed synth may already have accepted some indexes. Stop its owned
-			# output before any pending request can use the backend.
+		except Exception as error:
+			# A completion notification can itself fail after ownership has already
+			# ended. Never cancel native output started by that notification.
+			if self._queue.active is not request:
+				raise
+			self._queue.complete(request)
 			try:
-				self._backend.cancel()
-			finally:
-				self._complete(request)
+				self._remove(RemovedSpeech(request, ()))
+			except ExceptionGroup as cleanupErrors:
+				raise ExceptionGroup(
+					"Remote speech submission and cleanup failed",
+					[error, *cleanupErrors.exceptions],
+				) from None
 			raise
 		finally:
 			self._submitting = False
@@ -87,17 +93,23 @@ class RemoteSpeechController:
 		# until backend cancellation and all rejection notifications have finished.
 		wasChanging = self._changing
 		self._changing = True
+		errors: list[Exception] = []
 		try:
-			try:
-				if removed.active is not None and stop:
+			if removed.active is not None and stop:
+				try:
 					self._backend.cancel()
-			finally:
-				if removed.active is not None:
-					removed.active.payload.finished()
-				for request in removed.pending:
+				except Exception as error:
+					errors.append(error)
+			requests = (removed.active, *removed.pending) if removed.active is not None else removed.pending
+			for request in requests:
+				try:
 					request.payload.finished()
+				except Exception as error:
+					errors.append(error)
 		finally:
 			self._changing = wasChanging
+		if errors:
+			raise ExceptionGroup("Remote speech cleanup failed", errors)
 
 	def cancel(self, owner: object, utterance: int | None = None) -> None:
 		self._remove(self._queue.cancel(owner, utterance))

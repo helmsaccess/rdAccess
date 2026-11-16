@@ -211,13 +211,24 @@ queued; waiting remote requests resume only when the backend reports idle.
 Completion and cancellation notifications cannot recursively start another peer.
 A failed submission is stopped and rejected before another request is submitted.
 
-Ten queue tests and ten controller tests cover correlation reuse, stale completion,
+Ten queue tests and fifteen controller tests cover correlation reuse, stale completion,
 FIFO order, pause, retirement, overload, local speech, partial synthesis failure
-and reentrant notifications. The full Windows/Python 3.13 suite passes 300 tests,
+and reentrant notifications. The full Windows/Python 3.13 suite passes 305 tests,
 with all 69 addon/test Python sources byte-checked against the control checkout.
 Full ty validation also passes. Controller tests use an observable backend double;
 this is not a live NVDA or parallel-RDP acceptance claim. Neither module is yet
 connected to the installed handler.
+
+Cleanup attempts every removed request's completion notification even if another
+notification fails. Backend and notification failures are preserved together in
+an `ExceptionGroup`, including the original submission error where applicable.
+A completion callback that fails after releasing ownership cannot trigger a
+backend cancel against new local speech. If cancel fails while the old backend
+is still busy, pending peers remain held until it reports idle; the failed cancel
+is not treated as proof that synthesis stopped. Five error-path regressions cover
+these contracts. Before the fix, the synchronous-completion case demonstrably
+cancelled new local output, and an initial notification failure skipped later
+removed requests' notifications.
 
 The native adapter must distinguish its own exact `pre_speechQueued` submission
 from local speech, rather than suppress all notifications during voice preparation.

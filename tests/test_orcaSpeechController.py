@@ -161,3 +161,78 @@ class SpeechControllerTests(unittest.TestCase):
 		self.assertIsNone(self.backend.output)
 		self.controller.pump()
 		self.assertEqual("B", self.backend.output)
+
+	def test_failed_notification_does_not_lose_other_removed_completions(self):
+		def failed():
+			self.finished.append("failed")
+			raise RuntimeError("completion failed")
+
+		self.controller.submit(self.a, 1, lambda _done: None, failed)
+		self.submit(self.a, "A2", 2)
+		self.submit(self.b, "B")
+		self.controller.pump()
+		with self.assertRaises(ExceptionGroup) as caught:
+			self.controller.retire(self.a)
+		self.assertEqual(["failed", "A2"], self.finished)
+		self.assertEqual(1, len(caught.exception.exceptions))
+		self.controller.pump()
+		self.assertEqual("B", self.backend.output)
+
+	def test_cancel_and_notification_failures_are_both_preserved(self):
+		def failed_cancel():
+			raise OSError("cancel failed")
+
+		def failed_notification():
+			raise RuntimeError("completion failed")
+
+		self.controller.submit(self.a, 1, lambda _done: None, failed_notification)
+		self.submit(self.a, "A2", 2)
+		self.controller.pump()
+		self.backend.cancel = failed_cancel
+		with self.assertRaises(ExceptionGroup) as caught:
+			self.controller.retire(self.a)
+		self.assertEqual([OSError, RuntimeError], [type(e) for e in caught.exception.exceptions])
+		self.assertEqual(["A2"], self.finished)
+
+	def test_failed_backend_cancel_blocks_other_peer_until_backend_is_idle(self):
+		self.submit(self.a, "A")
+		self.submit(self.b, "B")
+		self.controller.pump()
+
+		def failed_cancel():
+			raise OSError("cancel failed")
+
+		self.backend.cancel = failed_cancel
+		with self.assertRaises(ExceptionGroup):
+			self.controller.cancel(self.a)
+		self.controller.pump()
+		self.assertEqual("A", self.backend.output)
+		self.assertNotIn("B", self.callbacks)
+		self.backend.output = None
+		self.controller.pump()
+		self.assertEqual("B", self.backend.output)
+
+	def test_synchronous_completion_failure_does_not_cancel_new_local_output(self):
+		def completed():
+			self.backend.output = "local NVDA"
+			raise RuntimeError("completion failed")
+
+		self.controller.submit(self.a, 1, lambda done: done(), completed)
+		with self.assertRaises(RuntimeError):
+			self.controller.pump()
+		self.assertEqual("local NVDA", self.backend.output)
+		self.assertEqual([], self.backend.events)
+
+	def test_failed_start_and_failed_cancel_keep_original_error(self):
+		def failed_start(_done):
+			raise ValueError("submission failed")
+
+		def failed_cancel():
+			raise OSError("cancel failed")
+
+		self.controller.submit(self.a, 1, failed_start, lambda: self.finished.append("A"))
+		self.backend.cancel = failed_cancel
+		with self.assertRaises(ExceptionGroup) as caught:
+			self.controller.pump()
+		self.assertEqual([ValueError, OSError], [type(e) for e in caught.exception.exceptions])
+		self.assertEqual(["A"], self.finished)
