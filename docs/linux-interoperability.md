@@ -141,10 +141,10 @@ test profile has the text-processing code plus the subsequent focus correction.
 
 ## Windows static validation
 
-The orca.16 speech source passes the full project `ty check` with ty 0.0.73,
+The orca.17 speech source passes the full project `ty check` with ty 0.0.73,
 Python 3.13, wxPython 4.2.4 and pyserial 3.5 on Windows, resolving NVDA
-internals against the matching source tree. All 277 Windows unit tests also
-pass; all 64 Python source/test files were byte-checked against the control
+internals against the matching source tree. All 280 Windows unit tests also
+pass; all 65 Python files under `addon/` and `tests/` were byte-checked against the control
 checkout before the final test run. Translation names injected by NVDA are declared only under
 `TYPE_CHECKING`; the voice catalog is a read-only protocol property. The
 settings category list is typed as accepting `SettingsPanel` subclasses.
@@ -168,3 +168,19 @@ stays unchanged through both updates. The previous permission is restored after
 each test. This does not prove other simultaneous synthesizer changes or human
 audio acceptance. Details and test-controller timing gates are maintained in the
 sibling Orca project's `docs/paritaet.md`.
+
+## Queued work after speech disconnection
+
+Orca.17 checks the speech handler's connection lifetime when each queued main-
+thread callback actually executes. Closing a pipe alone does not remove callbacks
+from NVDA's event queue. A closed handler must therefore discard its pending
+speech, cancel, pause and driver-setting calls before they can affect a new
+connection. Active handlers preserve the inherited FIFO and immediate-priority
+behavior. The normal disconnection notifications remain unchanged.
+
+Three regression cases execute the actual protocol queue and speech termination
+methods. The previous version fails both closed-handler cases; the new version
+passes, including independent work for a new handler. This covers work not yet
+started at termination, not cancellation of a callback already executing. A live
+RDP teardown/reconnect check of this version remains pending; the installed test
+profile still runs orca.16.

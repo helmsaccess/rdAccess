@@ -56,6 +56,20 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 		# Then cross NVDA's FIFO event queue before accepting initial remote speech.
 		wx.CallAfter(self._queueFunctionOnMainThread, self._markSessionReady)
 
+	def _queueFunctionOnMainThread(
+		self,
+		func: typing.Callable[..., object],
+		*args: object,
+		**kwargs: object,
+	) -> None:
+		def whileConnected(*callArgs: object, **callKwargs: object) -> None:
+			# Closing a pipe does not remove callbacks already in NVDA's queue.
+			# An old peer must not speak, cancel, pause or change the new peer's settings.
+			if not self._speechTerminated:
+				func(*callArgs, **callKwargs)
+
+		super()._queueFunctionOnMainThread(whileConnected, *args, **kwargs)
+
 	def _markSessionReady(self):
 		log.debug("ORCA_REMOTE ready callback %s terminated=%s", self._orcaSerial, self._speechTerminated)
 		if self._speechTerminated:
