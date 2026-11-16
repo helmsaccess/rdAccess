@@ -44,6 +44,7 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 	def __init__(self, ioThread: IoThread, pipeName: str):
 		self._orcaSerial = next(_connectionSerials)
 		self._orcaVoices = orcaVoice.VoiceSelection()
+		self._lastSpeechDriver: synthDriverHandler.SynthDriver | None = None
 		log.debug("ORCA_REMOTE init %s", self._orcaSerial)
 		self._sessionReady = False
 		self._speechTerminated = False
@@ -328,7 +329,11 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 		nvwave.playWaveFile(**kwargs)
 
 	def _handleDriverChanged(self, synth: synthDriverHandler.SynthDriver):
-		self._notifyDoneSpeaking()
+		# Permission changes also refresh these attributes on the same driver.
+		# They do not stop speech and must not finish its correlated request.
+		if synth is not self._lastSpeechDriver:
+			self._lastSpeechDriver = synth
+			self._notifyDoneSpeaking()
 		super()._handleDriverChanged(synth)
 		self._attributeSenderStore(
 			protocol.SpeechAttribute.SUPPORTED_COMMANDS,

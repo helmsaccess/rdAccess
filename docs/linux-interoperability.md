@@ -141,11 +141,24 @@ test profile has the text-processing code plus the subsequent focus correction.
 
 ## Windows static validation
 
-The orca.15 source passes the full project `ty check` with ty 0.0.73,
-Python 3.13, wxPython 4.3.2 and pyserial 3.5 on Windows, resolving NVDA
-internals against the matching source tree. All 274 Windows unit tests also
-pass. Translation names injected by NVDA are declared only under
+The orca.16 speech source passes the full project `ty check` with ty 0.0.73,
+Python 3.13, wxPython 4.2.4 and pyserial 3.5 on Windows, resolving NVDA
+internals against the matching source tree. All 277 Windows unit tests also
+pass; all 64 Python source/test files were byte-checked against the control
+checkout before the final test run. Translation names injected by NVDA are declared only under
 `TYPE_CHECKING`; the voice catalog is a read-only protocol property. The
 settings category list is typed as accepting `SettingsPanel` subclasses.
 The unsupported-platform error now reports the actual platform value.
 These checks do not replace live RDP, hearing or physical Braille acceptance.
+
+## Permission refresh during speech
+
+Changing the local permission to manage driver settings refreshes capabilities
+on every connected handler. It does not replace or stop the synthesizer. The
+speech handler now completes its old request only when the synthesizer instance
+changes; refreshing permissions on the same instance preserves active speech.
+This avoids falsely telling Orca that a still-running utterance has ended.
+Initial connection and a real synthesizer replacement keep their completion
+notification. Three focused regressions cover these cases; the old code fails
+the same-driver refresh and repeated-refresh checks. A live mid-utterance
+permission change over RDP remains required before release acceptance.
