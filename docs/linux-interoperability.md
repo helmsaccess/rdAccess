@@ -108,6 +108,10 @@ published by the wrapper.
 The Orca client path retains the last valid braille frame for focus return and
 checks current focus again when executing a queued display callback. Old-size
 frames are discarded. Windows peers keep their existing consuming queue.
+Terminated braille handlers discard retained cells and skip queued main-thread
+work, including driver-setting updates. A final retirement check also suppresses
+a frame captured before termination; an already executing display write is not
+interrupted. No NVDA display call is made while holding the frame lock.
 The actual main-thread callback invalidates cached focus after I/O-thread focus
 replies and restores cells after the current local focus event. The complete
 248-test suite passed on Windows/Python 3.13. A live mstsc focus-away/return test

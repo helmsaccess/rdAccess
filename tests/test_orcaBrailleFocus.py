@@ -28,6 +28,7 @@ class OrcaBrailleFocusTests(unittest.TestCase):
 		exec(compile(ast.Module(body=[method], type_ignores=[]), str(path), "exec"), namespace)  # noqa: S102
 		self.perform = namespace[method.name]
 		self.remote = SimpleNamespace(
+			_brailleTerminated=False,
 			invalidateCache=lambda: None,
 			_attributeValueProcessor=SimpleNamespace(getValue=lambda *_args, **_kwargs: True),
 			_queuedWriteLock=threading.Lock(),

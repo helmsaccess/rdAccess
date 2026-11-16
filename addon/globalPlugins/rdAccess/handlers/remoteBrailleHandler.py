@@ -30,6 +30,7 @@ class RemoteBrailleHandler(RemoteHandler[nvdaCompat.BrailleDisplayDriver]):
 	_queuedWriteLock: threading.Lock
 
 	def __init__(self, ioThread: IoThread, pipeName: str):
+		self._brailleTerminated = False
 		self._queuedWriteLock = threading.Lock()
 		super().__init__(ioThread, pipeName)
 		nvdaCompat.braille_decide_enabled.register(self._handleBrailleHandlerEnabled)
@@ -37,7 +38,23 @@ class RemoteBrailleHandler(RemoteHandler[nvdaCompat.BrailleDisplayDriver]):
 		postBrailleViewerToolToggledAction.register(self._handleDisplayDimensionChanges)
 		inputCore.decide_executeGesture.register(self._handleExecuteGesture)
 
+	def _queueFunctionOnMainThread(
+		self,
+		func: typing.Callable[..., object],
+		*args: object,
+		**kwargs: object,
+	) -> None:
+		def whileConnected(*callArgs: object, **callKwargs: object) -> None:
+			# Closing a pipe does not remove callbacks already in NVDA's queue.
+			if not self._brailleTerminated:
+				func(*callArgs, **callKwargs)
+
+		super()._queueFunctionOnMainThread(whileConnected, *args, **kwargs)
+
 	def terminate(self):
+		self._brailleTerminated = True
+		with self._queuedWriteLock:
+			self._queuedWrite = None
 		inputCore.decide_executeGesture.unregister(self._handleExecuteGesture)
 		postBrailleViewerToolToggledAction.unregister(self._handleDisplayDimensionChanges)
 		nvdaCompat.braille_displayChanged.unregister(self._handleDriverChanged)
@@ -138,7 +155,7 @@ class RemoteBrailleHandler(RemoteHandler[nvdaCompat.BrailleDisplayDriver]):
 			elif data is not None and len(data) != braille.handler.displaySize:
 				self._queuedWrite = None
 				return
-		if data:
+		if data and not self._brailleTerminated:
 			# Orca suppresses unchanged frames: retain its last display for focus return.
 			braille.handler._writeCells(data)
 
