@@ -203,11 +203,29 @@ never returns another connection's active request; paused pending work does not
 block unpaused peers. Retirement clears only the retiring connection's work and
 pause state. A fixed pending-request limit rejects overload explicitly.
 
-Ten regression cases cover ownership, correlation reuse, stale completion,
-FIFO order, pause, retirement and overload. The full Windows/Python 3.13 suite
-passes 290 tests, with all 67 addon/test Python sources byte-checked against the
-control checkout. Full ty validation also passes. Integration still requires
-coordination with native NVDA speech: a global manager cancel must not discard
-local or other-session work. Native speech events and synthesizer completion
-must be checked before adopting an adapter; the experimental, configurable
-`_CancellableSpeechCommand` is not an unconditional cancellation contract.
+`lib.protocol.speechController.RemoteSpeechController` adds ownership-aware
+backend control. It submits only one remote request at a time, keeps other
+requests outside the shared manager, and sends cancel/pause to the backend only
+for its own active request. Native speech can preempt that request before it is
+queued; waiting remote requests resume only when the backend reports idle.
+Completion and cancellation notifications cannot recursively start another peer.
+A failed submission is stopped and rejected before another request is submitted.
+
+Ten queue tests and ten controller tests cover correlation reuse, stale completion,
+FIFO order, pause, retirement, overload, local speech, partial synthesis failure
+and reentrant notifications. The full Windows/Python 3.13 suite passes 300 tests,
+with all 69 addon/test Python sources byte-checked against the control checkout.
+Full ty validation also passes. Controller tests use an observable backend double;
+this is not a live NVDA or parallel-RDP acceptance claim. Neither module is yet
+connected to the installed handler.
+
+The native adapter must distinguish its own exact `pre_speechQueued` submission
+from local speech, rather than suppress all notifications during voice preparation.
+The checked NVDA manager invokes this hook before inserting the new sequence.
+Pumping must occur outside manager callbacks and wait for both queued and speaking
+work to finish. Native user cancellation, synthesizer replacement and handler
+retirement still need adapter wiring and regression coverage. Retirement cleanup
+must run even after the handler's normal queued-work guard rejects new work.
+The experimental, configurable `_CancellableSpeechCommand` is not an unconditional
+cancellation contract. No NVDA manager methods or native pending queues have been
+replaced or patched by this work.
