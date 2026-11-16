@@ -141,10 +141,10 @@ test profile has the text-processing code plus the subsequent focus correction.
 
 ## Windows static validation
 
-The orca.17 speech source passes the full project `ty check` with ty 0.0.73,
+The orca.18 speech source passes the full project `ty check` with ty 0.0.73,
 Python 3.13, wxPython 4.2.4 and pyserial 3.5 on Windows, resolving NVDA
-internals against the matching source tree. All 280 Windows unit tests also
-pass; all 65 Python files under `addon/` and `tests/` were byte-checked against the control
+internals against the matching source tree. All 324 Windows unit tests also
+pass; all 72 Python files under `addon/` and `tests/` were byte-checked against the control
 checkout before the final test run. Translation names injected by NVDA are declared only under
 `TYPE_CHECKING`; the voice catalog is a read-only protocol property. The
 settings category list is typed as accepting `SettingsPanel` subclasses.
@@ -181,7 +181,7 @@ behavior. The normal disconnection notifications remain unchanged.
 Three regression cases execute the actual protocol queue and speech termination
 methods. The previous version fails both closed-handler cases; the new version
 passes, including independent work for a new handler. This covers work not yet
-started at termination, not cancellation of a callback already executing. The isolated test profile now runs orca.17. A live injection into the existing
+started at termination, not cancellation of a callback already executing. The isolated test profile now runs orca.18. A live injection into the existing
 broken-pipe path closed the actual channel: queued marker and pause callbacks
 were discarded, and a follow-up SSIP request completed with all three marks
 without restarting NVDA or mstsc. The Braille handler still reported 80 cells.
@@ -191,9 +191,9 @@ This controlled channel failure is not a physical network-loss test.
 
 `lib.protocol.speechQueue.RemoteSpeechQueue` is a bounded main-thread queue for
 connection-owned requests. Orca.18 uses it through the native adapter shared by all `RemoteSpeechHandler`
-instances. The installed orca.17 test profile still has the previous global
-cancel/pause behavior until the candidate passes live validation. Per-handler
-correlation alone does not isolate simultaneously connected sessions.
+instances. The isolated Windows test profile now runs this candidate; all 120 installed
+files match the built package. Per-handler correlation alone does not isolate
+simultaneously connected sessions.
 
 The queue compares connection and request identities, rather than assuming that
 utterance numbers are globally unique. Cancellation returns the affected active
@@ -216,8 +216,8 @@ FIFO order, pause, retirement, overload, local speech, partial synthesis failure
 and reentrant notifications. The full Windows/Python 3.13 suite passes 324 tests,
 with all 72 addon/test Python sources byte-checked against the control checkout.
 Full ty validation also passes. Controller tests use an observable backend double;
-this is not a live NVDA or parallel-RDP acceptance claim. The new source handler uses this path; the installed orca.17 profile has not yet
-been replaced.
+this is not a parallel-RDP acceptance claim. The installed orca.18 handler now
+uses this path. Separate live results are described below.
 
 Cleanup attempts every removed request's completion notification even if another
 notification fails. Backend and notification failures are preserved together in
@@ -265,3 +265,26 @@ exercise the integrated adapter instead of the removed direct-manager path.
 Win→Win streaming and actual simultaneous RDP sessions still require validation.
 The experimental, configurable `_CancellableSpeechCommand` is not used. No NVDA
 manager methods or native pending queues have been replaced or patched.
+
+## Orca.18 live RDP validation
+
+The isolated Linux→mstsc→NVDA path completed a marked SSIP request and three
+cancel/replacement cycles each with eSpeak and OneCore. Cancelled requests did
+not advance or emit END after cancellation; replacements completed normally.
+Speech Dispatcher pause/resume passed with eSpeak, with no events during pause.
+A controlled broken-pipe injection discarded queued old callbacks, and the next
+marked request completed after automatic channel recovery without restarting
+NVDA or mstsc. The focused Orca Braille handler reported 80 buffered cells.
+
+Changing driver-settings permission during speech also passed with both synths:
+enable and disable were confirmed before all four marks and normal completion.
+eSpeak still groups its later marks; OneCore reports them during speech. Timing
+and the exact boundaries are maintained in the sibling Orca acceptance report.
+The previous permission and test synthesizer were restored. Test connections,
+Linux test processes and temporary credentials were removed; production NVDA
+and regular XRDP were preserved. Orca.17 remains outside the addon directory as
+the test-profile rollback.
+
+Actual simultaneous RDP sessions, Win→Win streaming with this adapter, native
+NVDA speech when leaving full-screen RDP, human hearing and physical Braille
+remain separate acceptance requirements. These results do not close them.
