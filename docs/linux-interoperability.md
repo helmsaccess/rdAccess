@@ -262,8 +262,8 @@ Six handler/adapter regressions exercise the actual handler methods, adapter,
 controller and queue, with observable NVDA manager and timer boundaries. Existing
 speech-text preparation coverage remains; synthesis failure/rejection checks now
 exercise the integrated adapter instead of the removed direct-manager path.
-The bounded Win→Win reference sequence now passes (see below); simultaneous
-RDP sessions and additional streaming edge cases still require validation.
+The bounded Win→Win reference sequence and concurrent RDP cancellation tests
+now pass (see below). Further streaming and multi-session cases remain open.
 The experimental, configurable `_CancellableSpeechCommand` is not used. No NVDA
 manager methods or native pending queues have been replaced or patched.
 
@@ -301,6 +301,19 @@ an explicit test-start ordering requirement, not a successful cold-start test.
 The reference VM was shut down and verified off afterward. The temporary proxy,
 its account and SELinux overrides, credentials and outer RDP client were removed.
 
-Actual simultaneous RDP sessions, additional Win→Win streaming cases, native
-NVDA speech when leaving full-screen RDP, human hearing and physical Braille
-remain separate acceptance requirements. These results do not close them.
+Native local NVDA speech now survives a remote pending-request cancellation
+while focus is outside full-screen RDP, with OneCore and eSpeak. The remote
+followup completes and the original 80-cell buffer is restored on focus return.
+
+Two actual mstsc connections to independent Linux accounts also pass pending-owner
+cancellation with OneCore in both directions and eSpeak in one direction. Queue
+snapshots compare handler and RDP process identity and require the other active
+request to remain identical. Both requests subsequently complete in order.
+The sibling Orca repository owns the bounded actor/controller fixtures and
+measured evidence in `docs/paritaet.md`.
+
+Pause/resume before cancellation has an unresolved observation: one client snapshot
+still held the cancelled pending request. Later runs pass, but this does not explain
+the earlier observation or prove the output-module BEGIN/STOP/PAUSE ordering contract.
+Cross-session Braille focus/routing, single-session connection loss, additional
+Win→Win streaming cases, human hearing and physical Braille remain open.
