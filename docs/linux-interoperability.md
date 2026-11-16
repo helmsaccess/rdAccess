@@ -321,5 +321,13 @@ pass concurrent pause/resume/cancel with the updated private server. In the eSpe
 run, both connections actually had utterance ID 40; cancelling the pending owner's
 40 left the other owner's active 40 unchanged. The ordinary neighbour retained its
 previous backend, so this is not a full repeat of all tests on two updated servers.
-Cross-session Braille focus/routing, single-session connection loss, additional
-Win→Win streaming cases, human hearing and physical Braille remain open.
+Two independent Orca guests now also pass six alternating full-screen Braille
+focus/routing checks. Native GTK fields produce distinct Orca/BRLTTY content;
+the displayed 80-cell hash matches only the focused handler. Each regular NVDA
+routing gesture changes only that guest's cursor; the inactive guest's cursor
+and change counter remain identical. Closing the background mstsc removes only
+its handler, while the focused guest keeps its matching buffer and routing.
+These checks use the virtual test display, not physical hardware. The sibling
+Orca repository contains the bounded GTK/focus/controller fixtures and evidence.
+Loss of the active guest, reconnecting both guests, additional Win→Win streaming
+cases, human hearing and physical Braille remain open.
