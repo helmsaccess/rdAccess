@@ -22,7 +22,7 @@ class Timer:
 		self.stopped = True
 
 
-class SpeechAdapterTests(unittest.TestCase):
+class AdapterFixture:
 	def setUp(self):
 		self.pre = Action()
 		self.cancelled = Action()
@@ -78,6 +78,7 @@ class SpeechAdapterTests(unittest.TestCase):
 		module = importlib.util.module_from_spec(spec)
 		with patch.dict(sys.modules, modules):
 			spec.loader.exec_module(module)
+		self.adapterModule = module
 		self.adapter = module.NativeSpeechAdapter()
 		self.a, self.b = object(), object()
 		self.addCleanup(self.adapter.close)
@@ -101,6 +102,8 @@ class SpeechAdapterTests(unittest.TestCase):
 		self.queued.pop(0)
 		self.speaking = False
 
+
+class SpeechAdapterTests(AdapterFixture, unittest.TestCase):
 	def test_own_submission_does_not_cancel_itself_and_forwards_marks(self):
 		self.submit(self.a, "A")
 		self.tick()

@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 import unittest
 from pathlib import Path
-from types import MethodType, SimpleNamespace
+from types import SimpleNamespace
 
 
 class Language:
@@ -29,21 +29,16 @@ class OrcaTextSequenceTests(unittest.TestCase):
 		methods = [
 			node
 			for node in cls.body
-			if isinstance(node, ast.FunctionDef) and node.name in ("_speak", "_speakSequence")
+			if isinstance(node, ast.FunctionDef) and node.name == "_prepareSpeechSequence"
 		]
 		self.processed = []
 		self.output = []
-		self.remapped = []
 		self.begun = []
 		self.warnings = []
 
 		def process(language, text, level):
 			self.processed.append((language, text, level))
 			return f"processed:{text}"
-
-		def remap(sequence, callback):
-			self.remapped.append((sequence, callback))
-			return sequence
 
 		namespace = {
 			"log": SimpleNamespace(warning=self.warnings.append),
@@ -70,13 +65,14 @@ class OrcaTextSequenceTests(unittest.TestCase):
 					_manager=SimpleNamespace(speak=lambda sequence, **_kwargs: self.output.append(sequence)),
 				),
 			),
-			"protocol": SimpleNamespace(speech=SimpleNamespace(remapIndexesToCallbacks=remap)),
 			"Spri": SimpleNamespace(NORMAL=0),
 		}
 		exec(compile(ast.Module(body=methods, type_ignores=[]), str(path), "exec"), namespace)  # noqa: S102
 		self.speechApi = namespace["speech"]
 		self.symbols = namespace["characterProcessing"]
-		self.speak = namespace["_speak"]
+		self.speak = lambda remote, *args, **kwargs: self.output.append(
+			namespace["_prepareSpeechSequence"](remote, *args, **kwargs)
+		)
 		utterances = SimpleNamespace(active=None, bind=lambda cb: cb)
 
 		def begin(utterance):
@@ -85,8 +81,6 @@ class OrcaTextSequenceTests(unittest.TestCase):
 
 		utterances.begin = begin
 		self.remote = SimpleNamespace(_utterances=utterances, _sendIndex=object())
-
-		self.remote._speakSequence = MethodType(namespace["_speakSequence"], self.remote)
 
 	def test_windows_sequence_unchanged_without_opt_in(self):
 		sequence = ["already processed", object()]
@@ -119,8 +113,7 @@ class OrcaTextSequenceTests(unittest.TestCase):
 		)
 		self.assertEqual("de", self.output[0][7].lang)
 		self.assertIsNone(reset.lang)
-		self.assertIs(mark, self.remapped[0][0][1])
-		self.assertIs(self.remote._sendIndex, self.remapped[0][1])
+		self.assertIs(mark, self.output[0][1])
 		self.assertEqual("eins;", sequence[0])
 
 	def test_orca_languages_normalize_and_reset_without_mutating_wire_commands(self):
@@ -175,60 +168,24 @@ class OrcaTextSequenceTests(unittest.TestCase):
 		self.speak(self.remote, ["a;b"], 9, "none")
 		self.assertEqual([("de", "a;b", 0)], self.processed)
 
-	def test_orca_synth_failure_rejects_current_utterance_without_text_logging(self):
-		indices = []
-		self.remote._sendIndex = lambda *args: indices.append(args)
-
-		def fail(*_args, **_kwargs):
-			raise RuntimeError("private synthesizer text")
-
-		cancelled = []
-		self.speechApi.speech._manager.cancel = lambda: cancelled.append(True)
-		self.speechApi.speech._manager.speak = fail
-		self.speak(self.remote, ["fixed probe"], 31, "none")
-		self.assertEqual([True], cancelled)
-		self.assertEqual([(0, 31)], indices)
-		self.assertEqual(1, len(self.warnings))
-		self.assertNotIn("private", self.warnings[0])
-		self.speechApi.speech._manager.speak = lambda seq, **_kw: self.output.append(seq)
-		self.speak(self.remote, ["next probe"], 32, "none")
-		self.assertEqual(1, len(self.output))
-
-	def test_windows_synth_failure_keeps_existing_exception_path(self):
-		def fail(*_args, **_kwargs):
-			raise RuntimeError("synthetic failure")
-
-		self.speechApi.speech._manager.speak = fail
-		with self.assertRaises(RuntimeError):
-			self.speak(self.remote, ["fixed probe"], 33)
-		self.assertEqual([], self.warnings)
-
-	def test_preparation_failure_does_not_cancel_another_utterance(self):
-		indices = []
+	def test_preparation_failure_preserves_previous_request_state(self):
 		self.remote._utterances.active = 40
-		self.remote._sendIndex = lambda *args: indices.append(args)
-		self.speechApi.speech._manager.cancel = lambda: self.fail("unrelated utterance cancelled")
 
 		def fail(*_args, **_kwargs):
 			raise ValueError("synthetic preparation failure")
 
 		self.speechApi.processText = fail
-		self.speak(self.remote, ["fixed probe"], 41, "none")
-		self.assertEqual([(0, 41)], indices)
+		with self.assertRaises(ValueError):
+			self.speak(self.remote, ["fixed probe"], 41, "none")
 		self.assertEqual(40, self.remote._utterances.active)
+		self.assertEqual([], self.output)
 
-	def test_failed_local_cancel_still_rejects_remote_utterance(self):
-		indices = []
-		self.remote._sendIndex = lambda *args: indices.append(args)
-
-		def fail(*_args, **_kwargs):
-			raise RuntimeError("synthetic driver failure")
-
-		self.speechApi.speech._manager.speak = fail
-		self.speechApi.speech._manager.cancel = fail
-		with self.assertRaises(RuntimeError):
-			self.speak(self.remote, ["fixed probe"], 42, "none")
-		self.assertEqual([(0, 42)], indices)
+	def test_unavailable_voice_rejects_before_beginning_request(self):
+		self.remote._selectOrcaVoice = lambda _voice: False
+		with self.assertRaises(ValueError):
+			self.speak(self.remote, ["fixed probe"], 42, voice="missing")
+		self.assertEqual([], self.begun)
+		self.assertEqual([], self.output)
 
 
 class OrcaCommandValidationTests(unittest.TestCase):

@@ -16,14 +16,12 @@ import wx
 from hwIo.ioThread import IoThread
 from logHandler import log
 from speech.commands import CharacterModeCommand, LangChangeCommand, PitchCommand
-from speech.extensions import speechCanceled
-from speech.priorities import Spri
 from speech.types import SpeechSequence
 
 from ._remoteHandler import RemoteHandler
 
 if typing.TYPE_CHECKING:
-	from ....lib import configuration, protocol
+	from ....lib import configuration, protocol, speechAdapter
 	from ....lib.protocol import orcaText, orcaVoice
 else:
 	import addonHandler
@@ -33,6 +31,7 @@ else:
 	orcaText = addon.loadModule("lib.protocol.orcaText")
 	orcaVoice = addon.loadModule("lib.protocol.orcaVoice")
 	protocol = addon.loadModule("lib.protocol")
+	speechAdapter = addon.loadModule("lib.speechAdapter")
 
 
 _connectionSerials = itertools.count(1)
@@ -50,7 +49,6 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 		self._speechTerminated = False
 		self._utterances = protocol.utterances.SpeechUtterances()
 		super().__init__(ioThread, pipeName)
-		speechCanceled.register(self._notifyDoneSpeaking)
 		synthDriverHandler.synthChanged.register(self._handleDriverChanged)
 		# The inherited connection notifications are already queued with wx.CallAfter.
 		# Then cross NVDA's FIFO event queue before accepting initial remote speech.
@@ -89,7 +87,9 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 		self._speechTerminated = True
 		self._sessionReady = False
 		synthDriverHandler.synthChanged.unregister(self._handleDriverChanged)
-		speechCanceled.unregister(self._notifyDoneSpeaking)
+		# Broken-pipe termination may originate on the I/O thread. Cleanup must
+		# bypass the closed-handler queue guard and run on NVDA's main thread.
+		wx.CallAfter(speechAdapter.retireSharedOwner, self)
 		super().terminate()
 
 	def _get__driver(self):
@@ -198,22 +198,31 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 		voice: str | None = None,
 		voiceDefault: bool = False,
 	):
-		try:
-			self._speakSequence(sequence, utterance, punctuation, key, character, voice, voiceDefault)
-		except Exception:
-			if punctuation is None and not (key or character or voice is not None or voiceDefault):
-				raise
-			# Orca waits for a correlated completion. Explicitly reject failed local
-			# synthesis rather than leaving its dispatcher blocked until timeout.
-			log.warning("Orca speech processing failed; rejecting remote utterance")
-			try:
-				if utterance is not None and self._utterances.active == utterance:
-					# The manager may have queued indexes before synth.speak raised.
-					speech.speech._manager.cancel()
-			finally:
-				self._sendIndex(0, utterance)
+		def prepare() -> SpeechSequence:
+			if self._speechTerminated:
+				raise RuntimeError("Remote speech connection is closed")
+			return self._prepareSpeechSequence(
+				sequence,
+				utterance,
+				punctuation,
+				key,
+				character,
+				voice,
+				voiceDefault,
+			)
 
-	def _speakSequence(
+		try:
+			speechAdapter.getSharedAdapter().submit(
+				self,
+				utterance,
+				prepare,
+				lambda index: self._sendIndex(index, utterance),
+			)
+		except (BufferError, RuntimeError):
+			log.warning("Remote speech queue rejected request")
+			self._sendIndex(0, utterance)
+
+	def _prepareSpeechSequence(
 		self,
 		sequence: SpeechSequence,
 		utterance: int | None = None,
@@ -222,10 +231,9 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 		character: bool = False,
 		voice: str | None = None,
 		voiceDefault: bool = False,
-	):
+	) -> SpeechSequence:
 		if (voice is not None or voiceDefault) and not self._selectOrcaVoice(voice):
-			self._sendIndex(0, utterance)
-			return
+			raise ValueError("Requested Orca voice is unavailable")
 		if punctuation is not None or key or character:
 			level = getattr(characterProcessing.SymbolLevel, (punctuation or "none").upper())
 			defaultLanguage = (
@@ -279,11 +287,7 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 		pitchChange = configuration.getIncomingSpeechPitchChange(fromCache=True)
 		if pitchChange != 0 and PitchCommand in self._driver.supportedCommands:
 			sequence = [PitchCommand(offset=pitchChange), *sequence, PitchCommand()]
-		sequence = protocol.speech.remapIndexesToCallbacks(sequence, self._utterances.bind(self._sendIndex))
-		assert speech.speech._speechState is not None
-		speech.speech._speechState.isPaused = False
-		speech.speech._speechState.beenCanceled = False
-		speech.speech._manager.speak(sequence, priority=Spri.NORMAL)
+		return sequence
 
 	def _selectOrcaVoice(self, voice: str | None) -> bool:
 		try:
@@ -295,6 +299,8 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 	def _sendIndex(self, index: int, utterance: int | None = None):
 		if index == 0:
 			self._utterances.finish(utterance)
+		if self._speechTerminated:
+			return
 		try:
 			if utterance is None:
 				self.sendMessage(protocol.RdMessageType.INDEX, index=index)
@@ -303,23 +309,15 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 		except OSError:
 			log.warning("Error sending index", exc_info=True)
 
-	def _notifyDoneSpeaking(self):
-		self._sendIndex(0, utterance=self._utterances.active)
-
 	@protocol.commandHandler(protocol.RdMessageType.CANCEL)
 	def _command_cancel(self, utterance: int | None = None):
 		protocol.utterances.SpeechUtterances.validate(utterance)
 		self._queueFunctionOnMainThread(self._cancel, utterance, _immediate=True)
 
 	def _cancel(self, utterance: int | None = None):
-		if not self._utterances.matches(utterance):
-			self._sendIndex(0, utterance=utterance)
-			return
-		speech.speech._manager.cancel()
-		assert speech.speech._speechState is not None
-		speech.speech._speechState.beenCanceled = True
-		speech.speech._speechState.isPaused = False
-		if utterance is not None:
+		if not speechAdapter.cancelShared(self, utterance):
+			# A late cancel still needs an acknowledgment, but cannot cancel another
+			# connection or native speech merely because its own request has ended.
 			self._sendIndex(0, utterance=utterance)
 
 	@protocol.commandHandler(protocol.RdMessageType.PAUSE_SPEECH)
@@ -327,7 +325,7 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 		self._queueFunctionOnMainThread(self._pause, switch, _immediate=True)
 
 	def _pause(self, switch: bool):
-		speech.pauseSpeech(switch)
+		speechAdapter.pauseShared(self, switch)
 
 	@protocol.commandHandler(protocol.RdMessageType.TONE)
 	def _command_beep(self, **kwargs):
@@ -345,9 +343,11 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 	def _handleDriverChanged(self, synth: synthDriverHandler.SynthDriver):
 		# Permission changes also refresh these attributes on the same driver.
 		# They do not stop speech and must not finish its correlated request.
-		if synth is not self._lastSpeechDriver:
-			self._lastSpeechDriver = synth
-			self._notifyDoneSpeaking()
+		if self._lastSpeechDriver is None:
+			self._sendIndex(0)
+		self._lastSpeechDriver = synth
+		# Active-request completion on synthesizer replacement belongs to the
+		# shared adapter, which rejects pending work too, exactly once.
 		super()._handleDriverChanged(synth)
 		self._attributeSenderStore(
 			protocol.SpeechAttribute.SUPPORTED_COMMANDS,
@@ -358,3 +358,10 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 			protocol.SpeechAttribute.AVAILABLE_LANGUAGES,
 			languages=self._getAvailableLanguages(synth),
 		)
+
+	@staticmethod
+	def closeSharedAdapter() -> None:
+		try:
+			speechAdapter.closeSharedAdapter()
+		except Exception:
+			log.warning("Remote speech adapter cleanup failed")

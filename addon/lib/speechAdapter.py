@@ -96,9 +96,9 @@ class NativeSpeechAdapter:
 		request = self._controller.submit(owner, utterance, start, lambda: onIndex(0))
 		self._schedule()
 
-	def cancel(self, owner: object, utterance: int | None = None) -> None:
+	def cancel(self, owner: object, utterance: int | None = None) -> bool:
 		try:
-			self._controller.cancel(owner, utterance)
+			return self._controller.cancel(owner, utterance)
 		finally:
 			self._schedule()
 
@@ -150,3 +150,34 @@ class NativeSpeechAdapter:
 			self._timer.Stop()
 			self._timer = None
 		self._controller.clear()
+
+
+_sharedAdapter: NativeSpeechAdapter | None = None
+
+
+def getSharedAdapter() -> NativeSpeechAdapter:
+	global _sharedAdapter
+	if _sharedAdapter is None:
+		_sharedAdapter = NativeSpeechAdapter()
+	return _sharedAdapter
+
+
+def cancelShared(owner: object, utterance: int | None = None) -> bool:
+	return _sharedAdapter.cancel(owner, utterance) if _sharedAdapter is not None else False
+
+
+def pauseShared(owner: object, switch: bool) -> None:
+	if _sharedAdapter is not None:
+		_sharedAdapter.pause(owner, switch)
+
+
+def retireSharedOwner(owner: object) -> None:
+	if _sharedAdapter is not None:
+		_sharedAdapter.retire(owner)
+
+
+def closeSharedAdapter() -> None:
+	global _sharedAdapter
+	adapter, _sharedAdapter = _sharedAdapter, None
+	if adapter is not None:
+		adapter.close()

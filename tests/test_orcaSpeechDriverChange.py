@@ -18,8 +18,7 @@ class SpeechDriverChangeTests(unittest.TestCase):
 		methods = [
 			node
 			for node in cls.body
-			if isinstance(node, ast.FunctionDef)
-			and node.name in ("_handleDriverChanged", "_notifyDoneSpeaking")
+			if isinstance(node, ast.FunctionDef) and node.name == "_handleDriverChanged"
 		]
 		base = type("Base", (), {"_handleDriverChanged": lambda _self, _driver: None})
 		stub = ast.ClassDef(
@@ -48,7 +47,7 @@ class SpeechDriverChangeTests(unittest.TestCase):
 		self.handler._utterances = SimpleNamespace(active=42)
 		self.completions = []
 		self.attributes = []
-		self.handler._sendIndex = lambda index, utterance: self.completions.append((index, utterance))
+		self.handler._sendIndex = lambda index, utterance=None: self.completions.append((index, utterance))
 		self.handler._attributeSenderStore = lambda *args, **kwargs: self.attributes.append((args, kwargs))
 		self.handler._getAvailableLanguages = lambda driver: [driver.language]
 
@@ -57,11 +56,11 @@ class SpeechDriverChangeTests(unittest.TestCase):
 		self.assertEqual([], self.completions)
 		self.assertEqual(["commands", "language", "languages"], [args[0] for args, _ in self.attributes])
 
-	def test_new_equal_driver_completes_old_utterance_once(self):
+	def test_new_equal_driver_leaves_completion_to_shared_adapter(self):
 		new = SimpleNamespace(supportedCommands=set(), language="de")
 		self.handler._handleDriverChanged(new)
 		self.handler._handleDriverChanged(new)
-		self.assertEqual([(0, 42)], self.completions)
+		self.assertEqual([], self.completions)
 
 	def test_initial_driver_keeps_connection_completion(self):
 		self.handler._lastSpeechDriver = None

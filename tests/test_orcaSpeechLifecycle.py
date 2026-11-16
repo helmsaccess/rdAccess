@@ -65,7 +65,8 @@ class SpeechLifecycleTests(unittest.TestCase):
 			"log": SimpleNamespace(debug=lambda *_args, **_kwargs: None),
 			"queueHandler": SimpleNamespace(queueFunction=queue, eventQueue=object()),
 			"synthDriverHandler": SimpleNamespace(synthChanged=SimpleNamespace(unregister=lambda _cb: None)),
-			"speechCanceled": SimpleNamespace(unregister=lambda _cb: None),
+			"wx": SimpleNamespace(CallAfter=lambda *_args: None),
+			"speechAdapter": SimpleNamespace(retireSharedOwner=lambda _owner: None),
 		}
 		exec(compile(ast.fix_missing_locations(tree), str(path), "exec"), namespace)  # noqa: S102
 		self.handler_class = namespace["Handler"]

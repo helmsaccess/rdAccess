@@ -111,8 +111,16 @@ class RemoteSpeechController:
 		if errors:
 			raise ExceptionGroup("Remote speech cleanup failed", errors)
 
-	def cancel(self, owner: object, utterance: int | None = None) -> None:
-		self._remove(self._queue.cancel(owner, utterance))
+	def cancel(self, owner: object, utterance: int | None = None) -> bool:
+		removed = self._queue.cancel(owner, utterance)
+		matched = removed.active is not None or bool(removed.pending)
+		active = self._queue.active
+		if (matched or utterance is None) and (active is None or active.owner is not owner):
+			# A cancelled pause must not strand the connection's next utterance.
+			# Cancelling only a pending request must preserve its still-active peer.
+			self._queue.pause(owner, False)
+		self._remove(removed)
+		return matched
 
 	def pause(self, owner: object, switch: bool) -> None:
 		if self._queue.pause(owner, switch) is not None:

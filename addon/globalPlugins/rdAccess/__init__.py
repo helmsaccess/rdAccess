@@ -225,6 +225,7 @@ class RDGlobalPlugin(globalPluginHandler.GlobalPlugin):
 		for handler in self._handlers.values():
 			handler.terminate()
 		self._handlers.clear()
+		handlers.RemoteSpeechHandler.closeSharedAdapter()
 		self._detachedPipeNames.clear()
 		self._failedPipeNames.clear()
 		if not configuration.getPersistentRegistration():

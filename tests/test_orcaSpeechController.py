@@ -236,3 +236,33 @@ class SpeechControllerTests(unittest.TestCase):
 			self.controller.pump()
 		self.assertEqual([ValueError, OSError], [type(e) for e in caught.exception.exceptions])
 		self.assertEqual(["A"], self.finished)
+
+	def test_cancel_paused_active_request_allows_next_request_from_same_owner(self):
+		self.submit(self.a, "A")
+		self.controller.pump()
+		self.controller.pause(self.a, True)
+		self.controller.cancel(self.a, 1)
+		self.submit(self.a, "A2", 2)
+		self.controller.pump()
+		self.assertEqual("A2", self.backend.output)
+
+	def test_cancel_paused_pending_owner_does_not_leave_future_work_paused(self):
+		self.submit(self.a, "A")
+		self.submit(self.b, "B")
+		self.controller.pump()
+		self.controller.pause(self.b, True)
+		self.controller.cancel(self.b, 1)
+		self.submit(self.b, "B2", 2)
+		self.finish("A")
+		self.controller.pump()
+		self.assertEqual("B2", self.backend.output)
+		self.assertEqual([], self.backend.events)
+
+	def test_cancel_pending_request_keeps_same_owners_active_pause(self):
+		self.submit(self.a, "A")
+		self.submit(self.a, "A2", 2)
+		self.controller.pump()
+		self.controller.pause(self.a, True)
+		self.controller.cancel(self.a, 2)
+		self.assertEqual([("pause", "A", True)], self.backend.events)
+		self.assertEqual("A", self.backend.output)

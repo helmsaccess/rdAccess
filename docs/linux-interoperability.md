@@ -187,13 +187,13 @@ were discarded, and a follow-up SSIP request completed with all three marks
 without restarting NVDA or mstsc. The Braille handler still reported 80 cells.
 This controlled channel failure is not a physical network-loss test.
 
-## Pending integration: independent remote speech ownership
+## Independent remote speech ownership (orca.18 candidate)
 
 `lib.protocol.speechQueue.RemoteSpeechQueue` is a bounded main-thread queue for
-connection-owned requests. It is not yet used by `RemoteSpeechHandler` and is
-not a fix in the installed orca.17 package. Current handlers still cancel and
-pause NVDA's shared output globally. Per-handler correlation alone does not
-isolate simultaneously connected sessions.
+connection-owned requests. Orca.18 uses it through the native adapter shared by all `RemoteSpeechHandler`
+instances. The installed orca.17 test profile still has the previous global
+cancel/pause behavior until the candidate passes live validation. Per-handler
+correlation alone does not isolate simultaneously connected sessions.
 
 The queue compares connection and request identities, rather than assuming that
 utterance numbers are globally unique. Cancellation returns the affected active
@@ -211,13 +211,13 @@ queued; waiting remote requests resume only when the backend reports idle.
 Completion and cancellation notifications cannot recursively start another peer.
 A failed submission is stopped and rejected before another request is submitted.
 
-Ten queue tests and fifteen controller tests cover correlation reuse, stale completion,
+Ten queue tests and eighteen controller tests cover correlation reuse, stale completion,
 FIFO order, pause, retirement, overload, local speech, partial synthesis failure
-and reentrant notifications. The full Windows/Python 3.13 suite passes 317 tests,
-with all 71 addon/test Python sources byte-checked against the control checkout.
+and reentrant notifications. The full Windows/Python 3.13 suite passes 324 tests,
+with all 72 addon/test Python sources byte-checked against the control checkout.
 Full ty validation also passes. Controller tests use an observable backend double;
-this is not a live NVDA or parallel-RDP acceptance claim. Neither module is yet
-connected to the installed handler.
+this is not a live NVDA or parallel-RDP acceptance claim. The new source handler uses this path; the installed orca.17 profile has not yet
+been replaced.
 
 Cleanup attempts every removed request's completion notification even if another
 notification fails. Backend and notification failures are preserved together in
@@ -248,11 +248,20 @@ text, which can contain private utterance content. Twelve adapter regressions us
 real NVDA extension points and speech callback commands with controlled manager
 and timer boundaries. They do not prove live synthesizer behavior.
 
-The RDP handler does not yet instantiate this adapter. Final wiring must retain
-one shared instance for all connections, dispatch retirement on the main thread
-even after a handler's queued-work guard closes, and close the adapter with client
-mode. Existing handler completion hooks must be reconciled with the adapter to
-avoid duplicate completions. Win→Win streaming and actual simultaneous RDP sessions
-still require validation. The experimental, configurable `_CancellableSpeechCommand`
-is not used. No NVDA manager methods or native pending queues have been replaced
-or patched by this work.
+The RDP handler now lazily obtains one shared adapter for all connections.
+Speech preparation returns a sequence; only the adapter submits it to NVDA.
+Handler termination queues retirement directly onto the main thread, bypassing
+the closed-handler work guard. Closing client mode closes the shared adapter.
+The handler no longer subscribes independently to global speech cancellation;
+the adapter owns completion on native cancellation and synthesizer replacement.
+Only initial connection retains its initial completion notification. Late cancels
+are acknowledged without touching the backend. Cancelling a paused request
+clears that owner's obsolete pause without resuming another active request.
+
+Six handler/adapter regressions exercise the actual handler methods, adapter,
+controller and queue, with observable NVDA manager and timer boundaries. Existing
+speech-text preparation coverage remains; synthesis failure/rejection checks now
+exercise the integrated adapter instead of the removed direct-manager path.
+Win→Win streaming and actual simultaneous RDP sessions still require validation.
+The experimental, configurable `_CancellableSpeechCommand` is not used. No NVDA
+manager methods or native pending queues have been replaced or patched.
