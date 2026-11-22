@@ -60,7 +60,8 @@ class ConnectionNotifications(DisplayStringIntEnum):
 		}
 
 
-CONFIG_SECTION_NAME = addonHandler.getCodeAddon().name
+# Shared with RDAccess, so existing settings are kept when switching between both add-ons.
+CONFIG_SECTION_NAME = "rdAccess"
 OPERATING_MODE_SETTING_NAME = "operatingMode"
 PERSISTENT_REGISTRATION_SETTING_NAME = "persistentRegistration"
 REMOTE_DESKTOP_SETTING_NAME = "enableRemoteDesktopSupport"

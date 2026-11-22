@@ -1,215 +1,103 @@
-# Zugänglichkeit für Remote Desktop #
+# RD Access Orca Mod
 
-* Autor: [Leonard de Ruijter][1]
-* [Letzte stabile Version herunterladen][2]
-* NVDA-Kompatibilität: 2023.2 und neuer
+RD Access Orca Mod ist ein Fork von [RDAccess (Remote Desktop Accessibility)][rdaccess] von [Leonard de Ruijter][leonard].
+Die gesamte Remotedesktop-Unterstützung dieses Add-ons ist seine Arbeit: Client- und Serveraufbau, die Remote-Treiber für Sprache und Braille, das Protokoll, die Citrix-Unterstützung und die Einbindung von RD Pipe, der Bibliothek, die NVDA mit dem Remotedesktop-Client verbindet.
+Herzlichen Dank an Leonard für Entwicklung und Pflege von RDAccess und für die Veröffentlichung unter der GPL, die diesen Fork erst möglich macht.
 
-Die NVDA-Erweiterung RDAccess (Remote Desktop Accessibility) bietet
-Unterstützung für den Zugriff auf Remote-Desktop-Sitzungen mit NVDA über
-Microsoft Remote Desktop, Citrix oder VMware Horizon. Wenn es in NVDA sowohl
-auf dem Client als auch auf dem Server installiert ist, wird  auf dem Server
-die Sprachausgabe und Braille-Schrift auf dem Client-Rechner ausgegeben und
-mit der Braille-Schrift versehen. Dies ermöglicht eine Benutzererfahrung,
-bei der die Verwaltung eines entfernten Systems genauso leistungsfähig ist
-wie die Bedienung des lokalen Systems.
+RDAccess ist ein eigenständiges Projekt und selbst kein Fork.
+Es baut auf weiteren Arbeiten auf, denen ebenfalls Dank gilt:
 
-## Features
+* [RD Pipe][rdpipe], ebenfalls von Leonard de Ruijter, stellt den virtuellen Kanal im Remotedesktop-Client bereit.
+* Aufbau und Build-System stammen aus der [NVDA-Add-on-Vorlage][template] der NVDA-Add-on-Gemeinschaft, gepflegt von NV Access.
+* Protokollversion 2 folgt dem Nachrichtenformat von NVDAs Fernzugriff, der aus dem Add-on [NVDA Remote][nvdaremote] von Tyler Spivey und Christopher Toth hervorgegangen ist.
 
-* Unterstützung für Microsoft Remote Desktop, Citrix und VMware Horizon
-* Ausgabe via Sprachausgabe und Braille-Schrift
-* Automatische Erkennung auf dem Remote-System von Braillezeilen mit Hilfe
-  der automatischen Erkennung von Braillezeilen durch NVDA
-* Automatische Erkennung der Sprachausgabe auf dem Remote-System mit Hilfe
-  eines speziellen Erkennungsprozesses, der in den NVDA-Einstellungen
-  deaktiviert werden kann
-* Unterstützung für portable NVDA-Versionen auf einem Server (zusätzliche
-  Konfiguration für Fitrix erforderlich)
-* Vollständige Unterstützung für portable NVDA-Versionen auf einem Client
-  (keine zusätzlichen administrativen Berechtigungen für die Installation
-  der NVDA-Erweiterung erforderlich)
-* Mehrere parallellaufende aktive Client-Sitzungen
-* Remote Desktop sofort nach NVDA-Start verfügbar
-* Möglichkeit, bestimmte Einstellungen der Sprachausgabe und der
-  Braillezeile zu steuern, ohne die Remote-Sitzung zu verlassen
-* Möglichkeit der Nutzung von Sprachausgabe und Braille-Schrift aus der
-  Benutzersitzung heraus beim Zugriff auf geschützte Desktops
+Dieser Fork wird von Emanuel Helms (<emanuel@helmsaccess.de>) gepflegt.
+Er steht in keiner Verbindung zum ursprünglichen Autor und wird nicht von ihm unterstützt.
+Fehler in diesem Fork bitte [hier][issues] melden, nicht beim RDAccess-Projekt.
 
-## Änderungsprotokoll
+* Autor dieses Forks: Emanuel Helms
+* Ursprünglicher Autor: [Leonard de Ruijter][leonard]
+* Linux-Gegenstück: [Orca Remote][orcaremote]
+* NVDA-Kompatibilität: 2026.1 und neuer
+* Lizenz: GNU General Public License, Version 2 oder neuer
 
-### Version 1.0
+## Was dieser Fork ergänzt
 
-Erste stabile Version.
+RDAccess lässt NVDA auf einem Remotedesktop-Server über NVDA auf dem Client sprechen und Braille ausgeben.
+Dieser Fork ergänzt eine zweite Art von Server: einen Linux-Desktop mit dem Bildschirmleser Orca, erreichbar über xrdp.
+Auf Linux sendet die Erweiterung [Orca Remote][orcaremote] Orcas Sprache und Braille über denselben virtuellen Kanal.
+Unter Windows spricht NVDA mit diesem Add-on sie mit deiner lokalen Stimme und zeigt sie auf deiner lokalen Braillezeile.
 
-## Erste Schritte
+Die Erweiterungen sind optionale Protokollfähigkeiten.
+Ein Server nutzt sie nur, wenn er sie anfragt; Verbindungen zu gewöhnlichen NVDA-Servern verhalten sich wie mit RDAccess.
 
-1. Installieren Sie RDAccess in einer NVDA-Version sowohl in einer Client-
-   als auch in einer Server-Umgebung.
-1. Das Remote-System sollte automatisch mit der lokalen Sprachausgabe
-   beginnen zu sprechen. Wenn dies nicht der Fall ist, wählen Sie dort in
-   der NVDA-Instanz auf dem Server die Sprachausgabe aus dem Dialogfeld zur
-   Auswahl der Sprachausgaben in NVDA aus.
-1. Um die Braille-Unterstützung zu verwenden, aktivieren Sie die
-   automatische Erkennung der Braillezeile im Dialogfeld zur Auswahl der
-   Braillezeilen.
+Sprache von Orca:
 
-## Konfiguration
+* Jede Äußerung hat eine eigene Kennung. Fortschrittsmarken, Ende und Abbruch werden der richtigen Äußerung zugeordnet.
+* Der Client meldet, wann er sprechen kann, damit die ersten Ansagen nach dem Verbinden nicht verloren gehen.
+* Satzzeichenstufe, Tastennamen und einzelne Zeichen verarbeitet NVDA in der Sprache des Textes wie seine eigene Sprachausgabe.
+* Orca kann eine NVDA-Stimme wählen oder NVDAs aktueller Stimme folgen.
+* Sprache mehrerer verbundener Sitzungen wird je Verbindung eingereiht. Abbruch oder Pause einer Sitzung betrifft weder andere Sitzungen noch lokale NVDA-Sprache.
 
-Nach der Installation kann RDAccess über den Einstellungen in NVDA konfiguriert (NVDA-Menü > Optionen > Einstellungen...) und aufgerufen werden.
-Wählen Sie dann die Kategorie "Remote-Desktop" aus.
+Braille von Orca:
 
-Dieses Dialogfeld enthält die folgenden Einstellungen:
+* Orca sendet fertige Braillezellen, NVDA zeigt sie unverändert.
+* Weiterblättern, Zeilennavigation, Routing, Braillepunkte und einfache Bearbeitungstasten der Zeile gehen als benannte Aktionen an Orca.
+* Die Zeilengröße wird als ein Wert übertragen.
+* Beim Verlassen und Zurückkehren in die Remotesitzung erscheint der letzte Brailleinhalt sofort wieder.
 
-### Zugänglichkeit für Remote Desktop aktivieren für
+Robustheit:
 
-Diese Liste von Kontrollkästchen steuert den Betriebsmodus der
-NVDA-Erweiterung. Sie können auswählen zwischen:
+* Arbeit einer geschlossenen Verbindung wird verworfen; eine alte Sitzung kann in einer neuen weder sprechen noch abbrechen noch Einstellungen ändern.
+* Das Ändern der Berechtigung für Treibereinstellungen beendet keine laufende Ansage.
 
-* Eingehende Verbindungen (Remote-Desktop-Server): Wählen Sie diese Option
-  aus, wenn die aktuelle Instanz von NVDA auf einem Remote-Desktop-Server
-  ausgeführt wird
-* Ausgehende Verbindungen (Remote-Desktop-Client): Wählen Sie diese Option
-  aus, wenn die aktuelle Instanz von NVDA auf einem Remote-Desktop-Client
-  ausgeführt wird, der eine Verbindung zu einem oder mehreren Servern
-  herstellt
-* Durchreichen des geschützten Desktops: Wählen Sie diese Option aus, wenn
-  Sie Braillezeile und Sprachausgabe von der Benutzerinstanz von NVDA beim
-  Zugriff auf den geschützten Desktop verwenden möchten. Beachten Sie, dass
-  Sie RDAccess auf dem geschützten Desktop der NVDA-Version verfügbar machen
-  müssen, damit dies funktioniert. Wählen Sie dazu in den allgemeinen
-  Einstellungen von NVDA die Option "Aktuell gespeicherte Einstellungen bei
-  der Anmeldung und auf sicheren Bildschirmen verwenden (Administratorrechte
-  erforderlich)" aus.
+## Installation
 
-Um einen reibungslosen Start mit der NVDA-Erweiterung zu gewährleisten, sind
-alle Optionen standardmäßig aktiviert. Wir empfehlen Ihnen jedoch, den
-Server- oder Client-Modus zu deaktivieren.
+RD Access Orca Mod hat eine eigene Add-on-Kennung.
+Es ersetzt RDAccess und darf nicht daneben installiert sein, weil beide denselben Kanal und dieselben Treiber registrieren.
 
-### Automatische Wiederherstellung der Sprachausgabe auf dem Remote-System bei Verbindungsabbrüchen
+1. Ist RDAccess installiert, im NVDA-Add-on-Store entfernen und NVDA neu starten.
+1. Die `.nvda-addon`-Datei von RD Access Orca Mod installieren und NVDA neu starten.
+1. Die RDAccess-Einstellungen bleiben erhalten; beide Add-ons nutzen denselben Konfigurationsabschnitt.
 
-Diese Option ist nur im Server-Modus verfügbar. Sie sorgt dafür, dass die
-Verbindung automatisch wiederhergestellt wird, wenn die Sprachausgabe auf
-dem Remote-System aktiv ist und die Verbindung unterbrochen wird. Das
-Verhalten ist dem der automatischen Erkennung der Braillezeile sehr
-ähnlich.  Damit wird auch klar, warum es eine solche Option nur für die
-Sprachausgabe gibt. Die Wiederherstellung der Verbindung mit der
-Braillezeile auf dem Remote-System erfolgt automatisch, wenn Sie die Option
-"Automatisch" im Dialogfeld Auswahl der Braillezeile auswählen.
+Das Add-on ist nicht im NVDA-Add-on-Store. Updates werden ebenso aus einer neueren `.nvda-addon`-Datei installiert.
 
-Diese Option ist standardmäßig aktiviert. Es wird dringend empfohlen, diese
-Option aktiviert zu lassen, wenn der Remote-Desktop-Server keine
-Audio-Ausgabe hat.
+Für einen Linux-Server [Orca Remote][orcaremote] für den Benutzer installieren, der sich über xrdp anmeldet, und in Orca „Orca Remote“ als Sprachsynthesizer wählen.
 
-### Steuerung der Treiber-einstellungen durch ein Remote-System zulassen
+## Erste Schritte mit NVDA-Servern
 
-Wenn diese Client-Option aktiviert ist, können Sie die Treiber-Einstellungen
-(z. B. Stimme und Tonhöhe der Sprachausgabe) über das Remote-System
-steuern. Dies ist besonders nützlich, wenn Sie bei der Steuerung eines
-Remote-Systems Schwierigkeiten haben, auf das NVDA-Menü vom eigenen Computer
-zuzugreifen.  Änderungen, die auf dem Remote-System vorgenommen werden,
-werden automatisch lokal übernommen.
+1. Das Add-on auf Client und Server mit NVDA installieren.
+1. Das entfernte System sollte automatisch mit der lokalen Stimme sprechen. Falls nicht, im NVDA des Servers im Dialog zur Synthesizerauswahl den Remote-Synthesizer wählen.
+1. Für Braille im Dialog zur Braillezeilenauswahl die automatische Erkennung aktivieren.
 
-Obwohl die Aktivierung dieser Option eine gewisse Leistungsverschlechterung
-mit sich bringt, sollten Sie sie dennoch aktivieren.  Wenn diese Option
-deaktiviert ist, funktionieren die Änderungen für die Tonhöhe der
-Sprachausgabe bei Großbuchstaben nicht.
+## Einstellungen
 
-### Client-Unterstützung beim Beenden von NVDA beibehalten
+Die Einstellungen stehen in NVDAs Einstellungsdialog unter der Kategorie Remote Desktop. Nicht übersetzte Optionen erscheinen dort auf Englisch:
 
-Diese Client-Option ist nur bei installierten NVDA-Versionen verfügbar. Wenn
-sie aktiviert ist, stellt es sicher, dass der Client von NVDA in Ihrem
-Remote-Desktop-Client geladen wird, auch wenn NVDA nicht ausgeführt wird.
+* **Aktivieren Sie die Zugänglichkeit von Remote-Desktop für:** „Eingehende Verbindungen (Server via Remote Desktop)“ und „Ausgehende Verbindungen (Client via Remote Desktop)“. Für Linux-Server mit Orca genügt unter Windows der Clientmodus.
+* **Automatically switch to remote speech when available:** nur im Servermodus; aktiviert Remote-Sprache, sobald ein Client sie anbietet.
+* **Steuerung der Treiber-Einstellungen durch ein Remote-System zulassen:** Stimme, Tonhöhe usw. vom entfernten System aus steuern. Nur dann kann Orca aus NVDAs Stimmen wählen; sonst spricht Orca mit NVDAs aktueller Stimme.
+* **Client-Unterstützung beim NVDA-Beenden beibehalten:** hält den Clientteil im Remotedesktop-Client auch ohne laufendes NVDA geladen.
+* **Enable default Remote Desktop support** und **Enable Citrix Workspace support:** laden den Clientteil in mstsc bzw. Citrix Workspace.
+* **Benachrichtigung über Verbindungsänderungen mit:** aus, Meldungen, Klänge oder beides.
+* **Incoming speech pitch change percentage:** unterscheidet entfernte von lokaler Sprache, −100 bis 100 Prozent, Standard 10.
+* **Diagnosebericht öffnen…:** JSON-Bericht für Fehlermeldungen.
 
-Um den Client von RDAccess zu nutzen, müssen einige Änderungen in der
-Windows-Registrierung vorgenommen werden. Die NVDA-Erweiterung sorgt dafür,
-dass diese Änderungen unter dem Profil des aktuellen Benutzers vorgenommen
-werden.  Für diese Änderungen sind keine administrativen Berechtigungen
-erforderlich. Daher kann NVDA die erforderlichen Änderungen beim Laden
-automatisch vornehmen und beim Beenden von NVDA rückgängig machen.  Dadurch
-wird sichergestellt, dass die NVDA-Erweiterung vollständig mit portablen
-NVDA-Versionen kompatibel ist.
+## Kompatibilität
 
-Diese Option ist standardmäßig deaktiviert. Wenn Sie jedoch eine
-installierte Version ausführen und der alleinige Benutzer an diesem Computer
-sind, wird empfohlen, diese Option zu aktivieren. Dies gewährleistet einen
-reibungslosen Betrieb, falls NVDA bei der Verbindung mit einem Remote-System
-nicht aktiv ist und erst danach gestartet wird.
-
-### Unterstützung für Microsoft Remote Desktop aktivieren
-
-Diese Option ist standardmäßig aktiviert und stellt sicher, dass der Client
-von RDAccess beim Starten von NVDA in den Microsoft Remote Desktop Client
-(mstsc) geladen wird.  Diese Änderungen werden beim Beenden von NVDA
-automatisch rückgängig gemacht, es sei denn, die persistente
-Client-Unterstützung ist durch Aktivierung der vorherigen Option aktiviert.
-
-### Unterstützung für Citrix Workspace aktivieren
-
-Diese Option ist standardmäßig aktiviert und stellt sicher, dass der Client
-von RDAccess beim Starten von NVDA in der App Citrix Workspace geladen
-wird.  Diese Änderungen werden beim Beenden von NVDA automatisch rückgängig
-gemacht, es sei denn, die persistente Client-Unterstützung ist durch
-Aktivierung der vorherigen Option aktiviert.
-
-Diese Option ist nur in den folgenden Fällen verfügbar:
-
-* Citrix Workspace ist installiert. Beachten Sie, dass die Windows
-  Store-Version der App aufgrund von Einschränkungen in dieser App selbst
-  nicht unterstützt wird
-* Es ist möglich, RDAccess unter dem aktuellen Benutzer zu
-  registrieren. Nach der Installation der App müssen Sie einmalig eine
-  Remote-Sitzung starten, damit dies möglich ist
-
-## Citrix-spezifische Anweisungen
-
-Bei der Verwendung von RDAccess mit der Citrix Workspace-App gibt es einige
-wichtige Punkte zu beachten.
-
-### Client-seitige Anforderungen
-
-1. Die Variante aus dem Microsoft Store der App wird *nicht* unterstützt.
-2. Nach der Installation von Citrix Workspace müssen Sie einmalig eine
-   Remote-Sitzung starten, damit sich RDAccess selbst registrieren kann. Der
-   Grund dafür ist, dass die Anwendung die Systemkonfiguration in die
-   Benutzerkonfiguration kopiert, wenn sie zum ersten Mal eine Sitzung
-   aufbaut. Danach kann sich RDAccess unter dem aktuellen Benutzerkontext
-   registrieren.
-
-### Server-seitige Anforderungen
-
-In Citrix Virtual Apps und Desktops 2109 hat Citrix die so genannte "Virtual
-Channel allow list" aktiviert. Dies bedeutet, dass virtuelle Kanäle von
-Drittanbietern, einschließlich des von RDAccess benötigten Kanals,
-standardmäßig nicht zugelassen sind. Weitere Informationen finden Sie [in
-diesem
-Citrix-Blogbeitrag](https://www.citrix.com/blogs/2021/10/14/virtual-channel-allow-list-now-enabled-by-default/)
-
-Das explizite Zulassen des Kanals von Rd Pipe, der für RDAccess erforderlich
-ist, wurde noch nicht getestet. Im Moment ist es wahrscheinlich am besten,
-die Zulassen-Liste ganz zu deaktivieren. Wenn Ihr Systemadministrator damit
-nicht zufrieden sein sollte, können Sie [eine Nachricht in der
-entsprechenden Ausgabe][3] hinterlassen.
-
-## Themen und Beiträge
-
-Wenn Sie ein Problem melden oder einen Beitrag leisten möchten, schauen Sie
-sich [die Themen-Seite auf GitHub][3] an.
+* NVDA-Server und -Clients mit RDAccess 2.0 oder neuer bzw. mit diesem Add-on funktionieren in beide Richtungen.
+* Brailleeingaben an Server mit RDAccess 1.x werden nicht unterstützt.
+* Die Linux-Erweiterungen sind mit Orca 51.1, Speech Dispatcher 0.12.1 und xrdp 0.10.6.1 unter openSUSE Tumbleweed geprüft, über den Windows-Remotedesktop-Client (mstsc) mit NVDA 2026.3.
 
 ## Externe Komponenten
 
-Diese NVDA-Erweiterung basiert auf [RD Pipe][4], eine in Rust geschriebene
-Bibliothek, die den Remote-Desktop-Client unterstützt. RD Pipe wird als Teil
-dieser NVDA-Erweiterung unter den Bedingungen der [Version 3 der GNU Affero
-General Public License][5], wie sie von der Free Software Foundation
-veröffentlicht wurde, weiterverteilt.
+Das Add-on nutzt [RD Pipe][rdpipe], eine in Rust geschriebene Bibliothek von Leonard de Ruijter, unter den Bedingungen der [GNU Affero General Public License Version 3][rdpipelicense].
 
-[[!tag stable dev beta]]
-
-[1]: https://github.com/leonardder/
-
-[2]: https://www.nvaccess.org/addonStore/legacy?file=rdAccess
-
-[3]: https://github.com/leonardder/rdAccess/issues
-
-[4]: https://github.com/leonardder/rd_pipe-rs
-
-[5]: https://github.com/leonardder/rd_pipe-rs/blob/master/LICENSE
+[rdaccess]: https://github.com/leonardder/rdAccess
+[leonard]: https://github.com/leonardder/
+[rdpipe]: https://github.com/leonardder/rd_pipe-rs
+[rdpipelicense]: https://github.com/leonardder/rd_pipe-rs/blob/master/LICENSE
+[template]: https://github.com/nvdaaddons/AddonTemplate
+[nvdaremote]: https://github.com/NVDARemote/NVDARemote
+[orcaremote]: https://github.com/helmsaccess/orca-remote
+[issues]: https://github.com/helmsaccess/rdAccess/issues

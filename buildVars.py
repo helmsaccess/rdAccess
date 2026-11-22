@@ -18,28 +18,30 @@ from site_scons.site_tools.NVDATool.utils import _
 # Add-on information variables
 addon_info = AddonInfo(
 	# add-on Name/identifier, internal for NVDA
-	addon_name="rdAccess",
+	addon_name="rdAccessOrcaMod",
 	# Add-on summary/title, usually the user visible name of the add-on
 	# Translators: Summary/title for this add-on
 	# to be shown on installation and add-on information found in add-on store
-	addon_summary=_("Remote Desktop Accessibility"),
+	addon_summary=_("RD Access Orca Mod"),
 	# Add-on description
 	# Translators: Long description to be shown for this add-on on add-on information from add-on store
 	addon_description=_(
+		"Fork of RDAccess by Leonard de Ruijter. "
 		"Allows using speech and braille with Microsoft Remote Desktop, "
-		"Citrix Workspace, Parallels RAS and VMware Horizon",
+		"Citrix Workspace, Parallels RAS and VMware Horizon, "
+		"and with the Orca screen reader on Linux servers through Orca Remote",
 	),
 	# version
-	addon_version="2.0.5-orca.20",
+	addon_version="2.0.5-orca.21",
 	# Brief changelog for this version
 	# Translators: what's new content for the add-on version to be shown in the add-on store
 	addon_changelog=_(""),
 	# Author(s)
-	addon_author="Leonard de Ruijter <alderuijter@gmail.com>",
+	addon_author="Emanuel Helms <emanuel@helmsaccess.de>",
 	# URL for the add-on documentation support
-	addon_url="https://github.com/leonardder/rdAccess",
+	addon_url="https://github.com/helmsaccess/rdAccess",
 	# URL for the add-on repository where the source code can be found
-	addon_sourceURL="https://github.com/leonardder/rdAccess",
+	addon_sourceURL="https://github.com/helmsaccess/rdAccess",
 	# Documentation file name
 	addon_docFileName="readme.html",
 	# Minimum NVDA version supported (e.g. "2019.3.0", minor version is optional)
@@ -53,7 +55,7 @@ addon_info = AddonInfo(
 	# Add-on license such as GPL 2
 	addon_license="GPL 2.0 or later",
 	# URL for the license document the ad-on is licensed under
-	addon_licenseURL=None,
+	addon_licenseURL="https://www.gnu.org/licenses/old-licenses/gpl-2.0.html",
 )
 
 # Define the python files that are the sources of your add-on.

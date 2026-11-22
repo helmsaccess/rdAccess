@@ -1,2 +1,2 @@
-* Fixed connections not being cleaned up when they close on NVDA 2027.1. Among other things, this caused errors to be logged when exiting NVDA on the remote system.
-* Updated translations.
+* RD Access Orca Mod: speech and braille from the Orca screen reader on Linux servers through Orca Remote.
+* Own add-on identifier `rdAccessOrcaMod`; RDAccess settings are kept.
