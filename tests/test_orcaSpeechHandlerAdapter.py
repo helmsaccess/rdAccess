@@ -124,13 +124,21 @@ class SpeechHandlerAdapterTests(AdapterFixture, unittest.TestCase):
 
 		self.manager.speak = fail
 		self.first._speak(["A"], 1)
-		self.second._speak(["B"], 1)
-		self.tick()
 		self.assertEqual([("index", {"index": 0, "utterance": 1})], self.firstEvents)
 		self.assertNotIn("private", self.errors[0])
 		self.manager.speak = original
-		self.tick()
+		self.second._speak(["B"], 1)
 		self.assertEqual("B", self.queued[0][0])
+		self.assertEqual([], self.secondEvents)
+
+	def test_cancel_then_speak_from_handler_starts_without_timer_tick(self):
+		self.first._speak(["A"], 1)
+		self.first._cancel(1)
+		self.first._speak(["A2"], 2)
+		self.assertEqual(["cancel"], self.events)
+		self.assertEqual(["A2"], [sequence[0] for sequence in self.queued])
+		self.assertEqual([("index", {"index": 0, "utterance": 1})], self.firstEvents)
+		self.assertEqual([], self.eventQueue)
 
 	def test_native_cancel_completes_each_handler_once(self):
 		self.first._speak(["A"], 1)

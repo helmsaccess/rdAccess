@@ -117,7 +117,8 @@ def install():
 	queueHandler.eventQueue = object()
 	queuedFunctions: list[tuple[Any, Any, tuple, dict]] = []
 
-	def queueFunction(queue: Any, func: Any, *args: Any, **kwargs: Any):
+	def queueFunction(queue: Any, func: Any, *args: Any, _immediate: bool = False, **kwargs: Any):
+		# Like the real one, ``_immediate`` only selects the pump urgency; it is not passed on.
 		queuedFunctions.append((queue, func, args, kwargs))
 
 	def pumpAll():

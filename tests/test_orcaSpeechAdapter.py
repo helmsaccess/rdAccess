@@ -28,6 +28,8 @@ class AdapterFixture:
 		self.cancelled = Action()
 		self.changed = Action()
 		self.timers = []
+		self.eventQueue = []
+		self.immediate = []
 		self.queued = []
 		self.speaking = False
 		self.events = []
@@ -39,6 +41,11 @@ class AdapterFixture:
 			timer = Timer(callback)
 			self.timers.append(timer)
 			return timer
+
+		def queueFunction(queue, func, *args, _immediate=False, **kwargs):
+			self.assertIs(self.eventQueue, queue)
+			self.immediate.append(_immediate)
+			self.eventQueue.append(lambda: func(*args, **kwargs))
 
 		def speak(sequence, priority):
 			self.pre.notify(speechSequence=sequence, priority=priority)
@@ -62,6 +69,7 @@ class AdapterFixture:
 		)
 		modules = {
 			"core": SimpleNamespace(callLater=schedule),
+			"queueHandler": SimpleNamespace(eventQueue=self.eventQueue, queueFunction=queueFunction),
 			"speech": SimpleNamespace(
 				speech=SimpleNamespace(_manager=self.manager, _speechState=self.state), pauseSpeech=pause
 			),
@@ -95,6 +103,12 @@ class AdapterFixture:
 		for timer in pending:
 			if not timer.stopped:
 				timer.callback()
+
+	def flush(self):
+		"""Run the event queue items queued so far, like one core pump."""
+		pending, self.eventQueue[:] = list(self.eventQueue), []
+		for item in pending:
+			item()
 
 	def finish(self):
 		sequence = self.queued[0]
@@ -191,9 +205,12 @@ class SpeechAdapterTests(AdapterFixture, unittest.TestCase):
 		self.assertEqual("A", self.queued[0][0])
 
 	def test_close_removes_hooks_and_prevents_stale_timer_work(self):
+		self.speaking = True
 		self.submit(self.a, "A")
 		self.adapter.close()
+		self.speaking = False
 		self.tick()
+		self.flush()
 		self.manager.speak(["native after close"], 0)
 		self.assertEqual([["native after close"]], self.queued)
 		self.assertEqual([], self.events)
@@ -230,8 +247,8 @@ class SpeechAdapterTests(AdapterFixture, unittest.TestCase):
 
 	def test_explicit_remote_pause_keeps_pending_owner_paused(self):
 		self.state.isPaused = True
-		self.submit(self.a, "A")
 		self.adapter.pause(self.a, True)
+		self.submit(self.a, "A")
 		self.tick()
 		self.assertEqual([], self.queued)
 		self.assertEqual([], self.events)
@@ -269,3 +286,242 @@ class SpeechAdapterTests(AdapterFixture, unittest.TestCase):
 		self.assertEqual([("A", 0)], self.indices)
 		self.assertEqual(1, len(self.errors))
 		self.assertNotIn("private", self.errors[0])
+
+
+class ImmediateDispatchTests(AdapterFixture, unittest.TestCase):
+	def test_idle_backend_starts_submission_without_timer_or_queue(self):
+		self.submit(self.a, "A")
+		self.assertEqual("A", self.queued[0][0])
+		self.assertEqual([], self.eventQueue)
+		self.assertEqual([], self.events)
+
+	def test_busy_backend_falls_back_to_single_timer_without_immediate_requeue(self):
+		self.manager.speak(["native"], 0)
+		self.submit(self.a, "A")
+		self.submit(self.b, "B")
+		self.assertEqual([["native"]], self.queued)
+		self.assertEqual([], self.eventQueue)
+		self.assertEqual(1, len(self.timers))
+		self.tick()
+		self.assertEqual([["native"]], self.queued)
+		self.assertEqual([], self.eventQueue)
+		self.assertEqual(1, len(self.timers))
+		self.queued.clear()
+		self.speaking = False
+		self.tick()
+		self.assertEqual("A", self.queued[0][0])
+
+	def test_cancel_then_speak_starts_replacement_without_timer_tick(self):
+		self.submit(self.a, "A")
+		self.adapter.cancel(self.a, 1)
+		self.adapter.submit(self.a, 2, lambda: ["A2"], lambda i: self.indices.append(("A2", i)))
+		self.assertEqual(["cancel"], self.events)
+		self.assertEqual(["A2"], [sequence[0] for sequence in self.queued])
+		self.assertEqual([("A", 0)], self.indices)
+		self.assertEqual([], self.eventQueue)
+
+	def test_cancel_of_active_request_starts_waiting_peer_without_timer_tick(self):
+		self.submit(self.a, "A")
+		self.submit(self.b, "B")
+		self.adapter.cancel(self.a, 1)
+		self.assertEqual(["cancel"], self.events)
+		self.assertEqual(["B"], [sequence[0] for sequence in self.queued])
+		self.assertEqual([], self.eventQueue)
+
+	def test_final_index_queues_immediate_pump_instead_of_pumping_inside_manager_callback(self):
+		self.submit(self.a, "A")
+		self.submit(self.b, "B")
+		started = []
+		original = self.manager.speak
+
+		def speak(sequence, priority):
+			started.append(sequence[0])
+			original(sequence, priority)
+
+		self.manager.speak = speak
+		for command in self.queued[0]:
+			if hasattr(command, "run"):
+				command.run()
+		# Still inside SpeechManager._handleIndex: its queue has not been released yet.
+		self.assertEqual([], started)
+		self.assertEqual([True], self.immediate)
+		self.assertEqual(1, len(self.eventQueue))
+		self.queued.pop(0)
+		self.speaking = False
+		self.flush()
+		self.assertEqual(["B"], started)
+		self.assertEqual([("A", 7), ("A", 0)], self.indices)
+
+	def test_final_index_without_waiting_work_queues_nothing(self):
+		self.submit(self.a, "A")
+		self.finish()
+		self.assertEqual([], self.eventQueue)
+		self.tick()
+		self.assertEqual([], self.timers)
+
+	def test_request_from_index_callback_is_deferred_until_manager_returns(self):
+		self.adapter.submit(
+			self.a,
+			1,
+			lambda: ["A", IndexCommand(7)],
+			lambda index: index == 7 and self.submit(self.b, "B"),
+		)
+		self.queued[0][1].run()
+		self.assertEqual(["A"], [sequence[0] for sequence in self.queued])
+		self.assertEqual([True], self.immediate)
+		# A is still speaking when the deferred pump runs, so B keeps waiting for A's final index.
+		self.flush()
+		self.assertEqual(["A"], [sequence[0] for sequence in self.queued])
+		self.finish()
+		self.flush()
+		self.assertEqual("B", self.queued[0][0])
+
+	def test_local_speech_callback_uses_retry_timer_only(self):
+		self.submit(self.a, "A")
+		self.submit(self.b, "B")
+		self.manager.speak(["native"], 0)
+		self.assertEqual([["native"]], self.queued)
+		self.assertEqual([], self.eventQueue)
+		self.assertEqual(1, len(self.timers))
+
+	def test_submission_during_running_pump_is_queued_not_nested(self):
+		def prepare():
+			self.submit(self.b, "B")
+			self.assertEqual([], self.queued)
+			return ["A"]
+
+		self.submit(self.a, "A", prepare)
+		self.assertEqual(["A"], [sequence[0] for sequence in self.queued])
+		self.assertEqual([True], self.immediate)
+		self.flush()
+		self.assertEqual(["A"], [sequence[0] for sequence in self.queued])
+
+	def test_repeated_requests_inside_callbacks_queue_one_pump(self):
+		def onIndex(index):
+			if index == 7:
+				self.submit(self.b, "B")
+				self.submit(self.b, "B2")
+
+		self.adapter.submit(self.a, 1, lambda: ["A", IndexCommand(7)], onIndex)
+		self.finish()
+		self.assertEqual(1, len(self.eventQueue))
+		self.flush()
+		self.assertEqual("B", self.queued[0][0])
+
+	def test_resume_of_paused_pending_owner_starts_without_timer_tick(self):
+		self.adapter.pause(self.a, True)
+		self.submit(self.a, "A")
+		self.assertEqual([], self.queued)
+		self.adapter.pause(self.a, False)
+		self.assertEqual("A", self.queued[0][0])
+
+	def test_retirement_defers_next_peer_to_event_queue(self):
+		self.submit(self.a, "A")
+		self.submit(self.b, "B")
+		self.adapter.retire(self.a)
+		self.assertEqual([], self.queued)
+		self.assertEqual([True], self.immediate)
+		self.flush()
+		self.assertEqual("B", self.queued[0][0])
+
+	def test_queued_pump_after_close_does_nothing(self):
+		self.submit(self.a, "A")
+		self.submit(self.b, "B")
+		self.adapter.retire(self.a)
+		self.adapter.close()
+		self.flush()
+		self.assertEqual([], self.queued)
+
+
+class RealManagerDispatchTests(unittest.TestCase):
+	"""The adapter against NVDA's real SpeechManager and its event queue index dispatch."""
+
+	def setUp(self):
+		import queueHandler
+		import synthDriverHandler
+
+		manager = importlib.import_module("speech.manager")
+		extensions = importlib.import_module("speech.extensions")
+		self.queueHandler = queueHandler
+		self.spoken = []
+		self.timers = []
+		self.indices = []
+		synth = SimpleNamespace(speak=self.spoken.append, cancel=lambda: None)
+		self.synth = synth
+		synthDriverHandler._currentSynth = synth
+		self.addCleanup(setattr, synthDriverHandler, "_currentSynth", None)
+		self.addCleanup(queueHandler.queuedFunctions.clear)
+		self.manager = manager.SpeechManager()
+		self.addCleanup(synthDriverHandler.synthIndexReached.unregister, self.manager._onSynthIndexReached)
+		self.addCleanup(synthDriverHandler.synthDoneSpeaking.unregister, self.manager._onSynthDoneSpeaking)
+
+		def schedule(_delay, callback):
+			self.timers.append(callback)
+			return Timer(callback)
+
+		modules = {
+			"core": SimpleNamespace(callLater=schedule),
+			"speech": SimpleNamespace(
+				speech=SimpleNamespace(
+					_manager=self.manager, _speechState=SimpleNamespace(isPaused=False, beenCanceled=False)
+				),
+				pauseSpeech=lambda _switch: None,
+			),
+			"speech.extensions": extensions,
+			"speech.priorities": importlib.import_module("speech.priorities"),
+			"speech.types": SimpleNamespace(SpeechSequence=list),
+			"synthDriverHandler": SimpleNamespace(synthChanged=Action()),
+			"wx": SimpleNamespace(CallLater=Timer),
+		}
+		path = Path(__file__).resolve().parents[1] / "addon/lib/speechAdapter.py"
+		spec = importlib.util.spec_from_file_location("lib._speechAdapterRealManagerTest", path)
+		module = importlib.util.module_from_spec(spec)
+		importlib.import_module("lib.protocol.speech")
+		with patch.dict(sys.modules, modules):
+			spec.loader.exec_module(module)
+		self.adapter = module.NativeSpeechAdapter()
+		self.addCleanup(self.adapter.close)
+
+	def submit(self, label):
+		self.adapter.submit(
+			object(), 1, lambda: [label, IndexCommand(7)], lambda index: self.indices.append((label, index))
+		)
+
+	def reachAll(self, utterance):
+		import synthDriverHandler
+
+		for item in utterance:
+			if isinstance(item, IndexCommand):
+				synthDriverHandler.synthIndexReached.notify(synth=self.synth, index=item.index)
+
+	def test_next_request_starts_in_the_event_queue_pass_that_handles_the_final_index(self):
+		self.submit("A")
+		self.submit("B")
+		self.assertEqual(1, len(self.spoken))
+		self.assertEqual("A", self.spoken[0][0])
+		self.reachAll(self.spoken[0])
+		# Index handling itself is queued; nothing may start before the manager processed it.
+		self.assertEqual(1, len(self.spoken))
+		self.queueHandler.pumpAll()
+		self.assertEqual([("A", 7), ("A", 0)], self.indices)
+		self.assertEqual(2, len(self.spoken))
+		self.assertEqual("B", self.spoken[1][0])
+		self.reachAll(self.spoken[1])
+		self.queueHandler.pumpAll()
+		self.assertEqual([("A", 7), ("A", 0), ("B", 7), ("B", 0)], self.indices)
+		self.assertTrue(self.manager._hasNoMoreSpeech())
+
+	def test_cancel_then_speak_reaches_the_synth_without_timer_or_event_queue(self):
+		owner = object()
+		self.adapter.submit(owner, 1, lambda: ["A"], lambda index: self.indices.append(("A", index)))
+		self.adapter.cancel(owner, 1)
+		self.adapter.submit(owner, 2, lambda: ["A2"], lambda index: self.indices.append(("A2", index)))
+		self.assertEqual(["A", "A2"], [utterance[0] for utterance in self.spoken])
+		self.assertEqual([("A", 0)], self.indices)
+		# Late indexes of the cancelled utterance must not release the replacement.
+		self.reachAll(self.spoken[0])
+		self.queueHandler.pumpAll()
+		self.assertEqual([("A", 0)], self.indices)
+		self.reachAll(self.spoken[1])
+		self.queueHandler.pumpAll()
+		self.assertEqual([("A", 0), ("A2", 0)], self.indices)
