@@ -11,6 +11,7 @@ conversation deterministically.
 
 from __future__ import annotations
 
+import threading
 import unittest
 
 from lib import protocol
@@ -205,6 +206,145 @@ class TestPeerInterop(unittest.TestCase):
 			fallBackToDefault=False,
 		)
 		self.assertEqual(value, "fr")
+
+
+class JsonOnlyPeer(ConversingHandler):
+	"""Simulates a JSON-only peer: sends JSON from the start and ignores legacy frames."""
+
+	_sendJson = True
+
+	def _handleLegacyFrame(self, command: int, payload: bytes):
+		pass
+
+
+class ValueCountingHandler(ConversingHandler):
+	def __init__(self):
+		self.languageValues: list[str] = []
+		super().__init__()
+
+	@protocol.attributeReceiver(protocol.SpeechAttribute.LANGUAGE, defaultValue="en")
+	def _incoming_language(self, value: str) -> str:
+		self.languageValues.append(value)
+		return value
+
+
+class TestLegacyRequestsAcrossSwitch(unittest.TestCase):
+	"""Attribute requests sent in legacy framing must not stay pending forever after the switch."""
+
+	LANGUAGE = protocol.SpeechAttribute.LANGUAGE
+
+	def setUp(self):
+		self.handler = ConversingHandler()
+		self.addCleanup(self.handler.terminate)
+
+	def _jsonRequests(self, handler: ConversingHandler | None = None) -> list[str]:
+		handler = handler or self.handler
+		objs = [handler._serializer.deserialize(w) for w in handler._dev.writes if w.startswith(b"{")]
+		return [o["attribute"] for o in objs if o["type"] == RdMessageType.ATTRIBUTE_REQUEST.value]
+
+	def test_pending_legacy_request_is_reissued_in_json_after_handshake(self):
+		self.handler.requestRemoteAttribute(self.LANGUAGE)
+		self.assertEqual(self.handler._dev.writes[0][0], protocol.DriverType.SPEECH)
+		self.handler._onReceive(_versionPushFrame(2))
+		jsonWrites = [self.handler._serializer.deserialize(w) for w in self.handler._dev.writes[1:]]
+		self.assertEqual(
+			[o["type"] for o in jsonWrites],
+			[RdMessageType.PROTOCOL_VERSION.value, RdMessageType.ATTRIBUTE_REQUEST.value],
+		)
+		self.assertEqual(jsonWrites[1]["attribute"], self.LANGUAGE)
+		self.assertTrue(self.handler._attributeValueProcessor.isAttributeRequestPending(self.LANGUAGE))
+
+	def test_implicit_switch_by_json_line_reissues_too(self):
+		self.handler.requestRemoteAttribute(self.LANGUAGE)
+		self.handler._onReceive(self.handler._serializer.serialize(type=RdMessageType.PING))
+		self.assertEqual(self._jsonRequests(), [self.LANGUAGE])
+
+	def test_answered_legacy_request_is_not_reissued(self):
+		self.handler.requestRemoteAttribute(self.LANGUAGE)
+		command, payload = legacy.encodeCommandPayload(
+			protocol.DriverType.SPEECH,
+			RdMessageType.ATTRIBUTE_VALUE,
+			{"attribute": self.LANGUAGE, "value": "fr"},
+		)
+		self.handler._onReceive(buildMessage(protocol.DriverType.SPEECH, command, payload))
+		self.handler._onReceive(_versionPushFrame(2))
+		self.assertEqual(self._jsonRequests(), [])
+
+	def test_reissue_happens_once_and_json_requests_are_not_repeated(self):
+		self.handler.requestRemoteAttribute(self.LANGUAGE)
+		self.handler._onReceive(_versionPushFrame(2))
+		self.handler.requestRemoteAttribute("afterSwitch")
+		self.handler._onReceive(_versionPushFrame(2))
+		self.handler._onReceive(self.handler._serializer.serialize(type=RdMessageType.PING))
+		self.assertEqual(self._jsonRequests(), [self.LANGUAGE, "afterSwitch"])
+
+	def test_request_dropped_at_termination_is_not_reissued(self):
+		self.handler.requestRemoteAttribute(self.LANGUAGE)
+		self.handler._attributeValueProcessor.clearCache()
+		self.handler._onReceive(_versionPushFrame(2))
+		self.assertEqual(self._jsonRequests(), [])
+
+	def test_nothing_is_resent_to_a_v1_peer(self):
+		self.handler.requestRemoteAttribute(self.LANGUAGE)
+		self.handler._onReceive(_versionPushFrame(1))
+		self.handler.requestRemoteAttribute(self.LANGUAGE)
+		self.assertFalse(self.handler._sendJson)
+		self.assertEqual(len(self.handler._dev.writes), 1)
+		self.assertEqual(self.handler._dev.writes[0][0], protocol.DriverType.SPEECH)
+
+	def test_json_only_peer_answers_request_made_before_its_version_arrived(self):
+		peer = JsonOnlyPeer()
+		self.addCleanup(peer.terminate)
+		peer.language = "fr"
+		self.handler.pushProtocolVersion()
+		self.handler.requestRemoteAttribute(self.LANGUAGE)
+		_pump(self.handler, peer)
+		# The peer ignored the legacy request; without a re-request the flag would stay set forever.
+		self.assertTrue(self.handler._attributeValueProcessor.isAttributeRequestPending(self.LANGUAGE))
+		peer.sendMessage(
+			RdMessageType.PROTOCOL_VERSION,
+			version=PROTOCOL_VERSION,
+			channel=CHANNEL_NAMES[protocol.DriverType.SPEECH],
+		)
+		_pump(self.handler, peer)
+		self.assertFalse(self.handler._attributeValueProcessor.isAttributeRequestPending(self.LANGUAGE))
+		value = self.handler._attributeValueProcessor.getValue(self.LANGUAGE, fallBackToDefault=False)
+		self.assertEqual(value, "fr")
+
+	def test_two_v2_peers_see_at_most_one_duplicate_answer(self):
+		handler = ValueCountingHandler()
+		self.addCleanup(handler.terminate)
+		peer = ConversingHandler()
+		self.addCleanup(peer.terminate)
+		peer.language = "fr"
+		handler.pushProtocolVersion()
+		peer.pushProtocolVersion()
+		handler.requestRemoteAttribute(self.LANGUAGE)
+		_pump(handler, peer)
+		self.assertTrue(handler._sendJson and peer._sendJson)
+		self.assertIn(handler.languageValues, (["fr"], ["fr", "fr"]))
+		self.assertFalse(handler._attributeValueProcessor.isAttributeRequestPending(self.LANGUAGE))
+
+	def test_requests_racing_the_switch_are_all_sent_in_json(self):
+		for _round in range(50):
+			handler = ConversingHandler()
+			self.addCleanup(handler.terminate)
+			attributes = [f"racing{i}" for i in range(20)]
+			start = threading.Barrier(2)
+
+			def request(handler=handler, attributes=attributes, start=start):
+				for index, attribute in enumerate(attributes):
+					if index == 5:
+						# The first requests certainly precede the switch; the rest race it.
+						start.wait()
+					handler.requestRemoteAttribute(attribute)
+
+			thread = threading.Thread(target=request)
+			thread.start()
+			start.wait()
+			handler._onReceive(_versionPushFrame(2))
+			thread.join()
+			self.assertEqual(set(self._jsonRequests(handler)), set(attributes))
 
 
 if __name__ == "__main__":

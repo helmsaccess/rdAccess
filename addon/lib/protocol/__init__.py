@@ -446,6 +446,11 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 		super().__init__()
 		self._receiveBuffer = b""
 		self._sendLock = threading.Lock()
+		# Attributes requested before the send side switched to JSON. A JSON-only peer
+		# never answers those, so they are requested again at the switch. The lock makes
+		# recording such a request (any thread) atomic with the switch (IO thread).
+		self._legacyRequestLock = threading.Lock()
+		self._legacyRequestedAttributes: set[AttributeT] = set()
 
 	def terminate(self):
 		try:
@@ -574,12 +579,20 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 		if version < PROTOCOL_VERSION or self._sendJson:
 			return
 		log.debug(f"Peer speaks protocol version {version}, switching to JSON Lines on {self!r}")
-		self._sendJson = True
+		with self._legacyRequestLock:
+			self._sendJson = True
+			legacyRequested, self._legacyRequestedAttributes = self._legacyRequestedAttributes, set()
 		self.sendMessage(
 			RdMessageType.PROTOCOL_VERSION,
 			version=PROTOCOL_VERSION,
 			channel=CHANNEL_NAMES[self.driverType],
 		)
+		for attribute in sorted(legacyRequested):
+			# Still unanswered: the peer may not understand legacy requests at all, and the
+			# pending flag would otherwise suppress every later request on this connection.
+			if self._attributeValueProcessor.isAttributeRequestPending(attribute):
+				log.debug(f"Requesting remote attribute {attribute!r} again in JSON Lines")
+				self.sendMessage(RdMessageType.ATTRIBUTE_REQUEST, attribute=attribute)
 
 	def pushProtocolVersion(self):
 		"""Push our protocol version to the peer; call once when a connection is established."""
@@ -611,6 +624,10 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 			return
 		log.debug(f"Requesting remote attribute {attribute!r}")
 		self._attributeValueProcessor.setAttributeRequestPending(attribute)
+		with self._legacyRequestLock:
+			# The switch to JSON is permanent, so a request not recorded here is sent as JSON.
+			if not self._sendJson:
+				self._legacyRequestedAttributes.add(attribute)
 		self.sendMessage(RdMessageType.ATTRIBUTE_REQUEST, attribute=attribute)
 
 	def _safeWait(self, predicate: Callable[[], bool], timeout: float | None = None):
