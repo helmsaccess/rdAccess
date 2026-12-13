@@ -32,7 +32,7 @@ addon_info = AddonInfo(
 		"and with the Orca screen reader on Linux servers through Orca Remote",
 	),
 	# version
-	addon_version="2.0.5-orca.22",
+	addon_version="2.0.5-orca.23",
 	# Brief changelog for this version
 	# Translators: what's new content for the add-on version to be shown in the add-on store
 	addon_changelog=_(""),
