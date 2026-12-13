@@ -27,6 +27,9 @@ class AdapterFixture:
 		self.pre = Action()
 		self.cancelled = Action()
 		self.changed = Action()
+		self.indexReached = Action()
+		self.doneSpeaking = Action()
+		self.pumpRequests = []
 		self.timers = []
 		self.eventQueue = []
 		self.immediate = []
@@ -68,7 +71,7 @@ class AdapterFixture:
 			cancel=cancel,
 		)
 		modules = {
-			"core": SimpleNamespace(callLater=schedule),
+			"core": SimpleNamespace(callLater=schedule, requestPump=self.requestPump),
 			"queueHandler": SimpleNamespace(eventQueue=self.eventQueue, queueFunction=queueFunction),
 			"speech": SimpleNamespace(
 				speech=SimpleNamespace(_manager=self.manager, _speechState=self.state), pauseSpeech=pause
@@ -76,7 +79,11 @@ class AdapterFixture:
 			"speech.extensions": SimpleNamespace(pre_speechQueued=self.pre, speechCanceled=self.cancelled),
 			"speech.priorities": SimpleNamespace(Spri=SimpleNamespace(NORMAL=0)),
 			"speech.types": SimpleNamespace(SpeechSequence=list),
-			"synthDriverHandler": SimpleNamespace(synthChanged=self.changed),
+			"synthDriverHandler": SimpleNamespace(
+				synthChanged=self.changed,
+				synthIndexReached=self.indexReached,
+				synthDoneSpeaking=self.doneSpeaking,
+			),
 			"wx": SimpleNamespace(CallLater=Timer),
 			"logHandler": SimpleNamespace(log=SimpleNamespace(warning=self.errors.append)),
 		}
@@ -97,6 +104,9 @@ class AdapterFixture:
 		self.adapter.submit(
 			owner, 1, prepare or (lambda: [label, IndexCommand(7)]), lambda i: self.indices.append((label, i))
 		)
+
+	def requestPump(self, immediate=False):
+		self.pumpRequests.append(immediate)
 
 	def tick(self):
 		pending, self.timers = self.timers, []
@@ -289,6 +299,25 @@ class SpeechAdapterTests(AdapterFixture, unittest.TestCase):
 
 
 class ImmediateDispatchTests(AdapterFixture, unittest.TestCase):
+	def test_synth_progress_requests_immediate_pump_only_for_remote_work(self):
+		self.indexReached.notify(synth=None, index=3)
+		self.doneSpeaking.notify(synth=None)
+		self.assertEqual([], self.pumpRequests)
+		self.submit(self.a, "A")
+		self.indexReached.notify(synth=None, index=3)
+		self.doneSpeaking.notify(synth=None)
+		self.assertEqual([True, True], self.pumpRequests)
+		self.finish()
+		self.indexReached.notify(synth=None, index=3)
+		self.assertEqual([True, True], self.pumpRequests)
+
+	def test_close_stops_pump_requests(self):
+		self.submit(self.a, "A")
+		self.adapter.close()
+		self.indexReached.notify(synth=None, index=3)
+		self.doneSpeaking.notify(synth=None)
+		self.assertEqual([], self.pumpRequests)
+
 	def test_idle_backend_starts_submission_without_timer_or_queue(self):
 		self.submit(self.a, "A")
 		self.assertEqual("A", self.queued[0][0])
@@ -446,6 +475,7 @@ class RealManagerDispatchTests(unittest.TestCase):
 		self.spoken = []
 		self.timers = []
 		self.indices = []
+		self.pumpRequests = []
 		synth = SimpleNamespace(speak=self.spoken.append, cancel=lambda: None)
 		self.synth = synth
 		synthDriverHandler._currentSynth = synth
@@ -460,7 +490,7 @@ class RealManagerDispatchTests(unittest.TestCase):
 			return Timer(callback)
 
 		modules = {
-			"core": SimpleNamespace(callLater=schedule),
+			"core": SimpleNamespace(callLater=schedule, requestPump=self.requestPump),
 			"speech": SimpleNamespace(
 				speech=SimpleNamespace(
 					_manager=self.manager, _speechState=SimpleNamespace(isPaused=False, beenCanceled=False)
@@ -470,7 +500,11 @@ class RealManagerDispatchTests(unittest.TestCase):
 			"speech.extensions": extensions,
 			"speech.priorities": importlib.import_module("speech.priorities"),
 			"speech.types": SimpleNamespace(SpeechSequence=list),
-			"synthDriverHandler": SimpleNamespace(synthChanged=Action()),
+			"synthDriverHandler": SimpleNamespace(
+				synthChanged=Action(),
+				synthIndexReached=synthDriverHandler.synthIndexReached,
+				synthDoneSpeaking=synthDriverHandler.synthDoneSpeaking,
+			),
 			"wx": SimpleNamespace(CallLater=Timer),
 		}
 		path = Path(__file__).resolve().parents[1] / "addon/lib/speechAdapter.py"
@@ -481,6 +515,9 @@ class RealManagerDispatchTests(unittest.TestCase):
 			spec.loader.exec_module(module)
 		self.adapter = module.NativeSpeechAdapter()
 		self.addCleanup(self.adapter.close)
+
+	def requestPump(self, immediate=False):
+		self.pumpRequests.append(immediate)
 
 	def submit(self, label):
 		self.adapter.submit(

@@ -65,6 +65,8 @@ class NativeSpeechAdapter:
 		pre_speechQueued.register(self._onSpeechQueued)
 		speechCanceled.register(self._onNativeCancel)
 		synthDriverHandler.synthChanged.register(self._onSynthChanged)
+		synthDriverHandler.synthIndexReached.register(self._onSynthProgress)
+		synthDriverHandler.synthDoneSpeaking.register(self._onSynthProgress)
 
 	def submit(
 		self,
@@ -161,6 +163,12 @@ class NativeSpeechAdapter:
 		finally:
 			self._callbackDepth -= 1
 
+	def _onSynthProgress(self) -> None:
+		# Runs on the synthesizer's thread. The speech manager has just queued its handling of this
+		# event with a delayed core pump; the peer waits for the resulting index, so pump at once.
+		if self._controller.hasWork:
+			core.requestPump(immediate=True)
+
 	def _requestPump(self) -> None:
 		"""Start pending work now, or as soon as the current native callback or pump has returned."""
 		if self._callbackDepth or self._pumping:
@@ -210,6 +218,8 @@ class NativeSpeechAdapter:
 		pre_speechQueued.unregister(self._onSpeechQueued)
 		speechCanceled.unregister(self._onNativeCancel)
 		synthDriverHandler.synthChanged.unregister(self._onSynthChanged)
+		synthDriverHandler.synthIndexReached.unregister(self._onSynthProgress)
+		synthDriverHandler.synthDoneSpeaking.unregister(self._onSynthProgress)
 		if self._timer is not None:
 			self._timer.Stop()
 			self._timer = None
