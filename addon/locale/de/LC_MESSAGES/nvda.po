@@ -266,3 +266,15 @@ msgstr ""
 "dieser Erweiterung oder Orca mit der Erweiterung Orca Remote, in beide "
 "Richtungen. Beide Erweiterungen müssen in zueinander passenden aktuellen "
 "Versionen installiert sein."
+
+#. Translators: Shown at the top of the settings panel.
+#. {orcaRemote} is the version of the Orca extension that works with this add-on.
+#, python-brace-format
+msgid ""
+"The other computer needs NVDA with this add-on in the same version, or Orca "
+"on Linux with the Orca Remote extension {orcaRemote}. Update both sides "
+"together."
+msgstr ""
+"Der andere Computer benötigt NVDA mit dieser Erweiterung in derselben "
+"Version oder Orca unter Linux mit der Erweiterung Orca Remote {orcaRemote}. "
+"Aktualisieren Sie beide Seiten gemeinsam."

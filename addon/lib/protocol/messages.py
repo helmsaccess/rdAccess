@@ -14,6 +14,8 @@ from __future__ import annotations
 from enum import IntEnum, StrEnum
 
 PROTOCOL_VERSION: int = 3
+# The release of Orca Remote on a Linux computer that speaks the same protocol.
+ORCA_REMOTE_VERSION = "0.4.0"
 
 # rd_pipe transport flow control bytes, sent outside any message framing.
 MSG_XON = 0x11

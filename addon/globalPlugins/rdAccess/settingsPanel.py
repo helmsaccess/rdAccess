@@ -20,10 +20,12 @@ if typing.TYPE_CHECKING:
 	from gettext import gettext as _
 
 	from ...lib import configuration, rdPipe
+	from ...lib.protocol import messages
 else:
 	addon: addonHandler.Addon = addonHandler.getCodeAddon()
 	configuration = addon.loadModule("lib.configuration")
 	rdPipe = addon.loadModule("lib.rdPipe")
+	messages = addon.loadModule("lib.protocol.messages")
 
 addonHandler.initTranslation()
 
@@ -37,6 +39,16 @@ class RemoteDesktopSettingsPanel(SettingsPanel):
 		# NVDA's BoxSizerHelper types its parent as wx.Dialog, but a SettingsPanel (a wx.Panel)
 		# is a valid parent - NVDA's own SettingsPanel.makeSettings passes self the same way.
 		sizer_helper = guiHelper.BoxSizerHelper(self, sizer=sizer)  # ty: ignore[invalid-argument-type]
+		# Translators: Shown at the top of the settings panel.
+		# {orcaRemote} is the version of the Orca extension that works with this add-on.
+		counterpartText = _(
+			"The other computer needs NVDA with this add-on in the same version, "
+			"or Orca on Linux with the Orca Remote extension {orcaRemote}. "
+			"Update both sides together.",
+		).format(orcaRemote=messages.ORCA_REMOTE_VERSION)
+		counterpart = wx.StaticText(self, label=counterpartText)
+		counterpart.Wrap(self.scaleSize(550))
+		sizer_helper.addItem(counterpart)
 		# Translators: The label for a list of check boxes in the settings panel
 		# to choose for which kind of remote sessions the add-on is active.
 		operatingModeText = _("&Enable the add-on for")
