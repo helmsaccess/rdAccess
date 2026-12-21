@@ -129,7 +129,14 @@ class SpeechServerTests(unittest.TestCase):
 	def setUp(self):
 		tree, path = _classWithMethods(
 			"addon/synthDrivers/remote.py",
-			("_MAX_UTTERANCE", "_beginUtterance", "speak", "cancel", "_command_indexReached"),
+			(
+				"_MAX_UTTERANCE",
+				"_beginUtterance",
+				"speak",
+				"cancel",
+				"_command_indexReached",
+				"_handleRemoteDisconnect",
+			),
 		)
 		self.reached = []
 		self.done = []
@@ -150,7 +157,10 @@ class SpeechServerTests(unittest.TestCase):
 		self.driver._lastUtterance = 0
 		self.driver._outstandingUtterances = set()
 		self.driver._peerVerified = True
-		self.driver._handleRemoteDisconnect = lambda: None
+		self.remoteDisconnects = []
+		self.driver.synthRemoteDisconnected = SimpleNamespace(
+			notify=lambda **kw: self.remoteDisconnects.append(kw["synth"]),
+		)
 		self.addCleanup(self.driver.terminate)
 
 	def written(self) -> list[dict]:
@@ -200,6 +210,14 @@ class SpeechServerTests(unittest.TestCase):
 		self.driver.cancel()
 		self.assertEqual(self.driver._outstandingUtterances, set())
 		self.assertEqual(self.written()[-1], {"type": "cancel"})
+
+	def test_remote_disconnect_forgets_outstanding_utterances(self):
+		self.driver.speak(["a"])
+		self.driver._handleRemoteDisconnect()
+		self.assertEqual(self.driver._outstandingUtterances, set())
+		self.assertEqual(self.remoteDisconnects, [self.driver])
+		self.driver._onReceive(jsonLine("index", index=0, utterance=1))
+		self.assertEqual(self.done, [])
 
 	def test_index_without_utterance_is_a_protocol_error(self):
 		self.driver._onReceive(jsonLine("index", index=0))

@@ -101,6 +101,9 @@ class remoteSynthDriver(driver.RemoteDriver, synthDriverHandler.SynthDriver):
 		return False
 
 	def _handleRemoteDisconnect(self):
+		# Indexes of a later connection must not complete utterances of this one.
+		with self._utteranceLock:
+			self._outstandingUtterances.clear()
 		self.synthRemoteDisconnected.notify(synth=self)
 
 	def _beginUtterance(self) -> int:
