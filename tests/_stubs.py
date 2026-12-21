@@ -111,6 +111,7 @@ def install():
 		return Addon()
 
 	addonHandler.Addon = Addon
+	addonHandler.initTranslation = lambda: None
 	addonHandler.getCodeAddon = getCodeAddon
 
 	queueHandler = _module("queueHandler")
@@ -130,6 +131,10 @@ def install():
 	queueHandler.queuedFunctions = queuedFunctions
 	queueHandler.queueFunction = queueFunction
 	queueHandler.pumpAll = pumpAll
+
+	ui = _module("ui")
+	ui.messages = []
+	ui.message = ui.messages.append
 
 	versionInfo = _module("versionInfo")
 	versionInfo.version_detailed = "2026.1.0-test"

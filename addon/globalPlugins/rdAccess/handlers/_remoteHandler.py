@@ -33,6 +33,7 @@ else:
 
 
 MAX_TIME_SINCE_INPUT_FOR_REMOTE_SESSION_FOCUS = 200
+ERROR_BROKEN_PIPE = 109
 DriverT = typing.TypeVar("DriverT", bound=Driver)
 _MISSING = object()
 
@@ -79,7 +80,7 @@ class RemoteHandler[DriverT: Driver](protocol.RemoteProtocolHandler[namedPipe.Na
 
 	def _onConnected(self, connected: bool = True):
 		if connected:
-			self.pushProtocolVersion()
+			self.sendHello()
 			self._handleDriverChanged(self._driver)
 		wx.CallAfter(self._handleNotifications, connected)
 
@@ -232,6 +233,9 @@ class RemoteHandler[DriverT: Driver](protocol.RemoteProtocolHandler[namedPipe.Na
 
 	def _onReadError(self, error: int) -> bool:
 		return self.decide_remoteDisconnect.decide(handler=self, error=error)
+
+	def _disconnectOnProtocolError(self):
+		self._onReadError(ERROR_BROKEN_PIPE)
 
 	@abstractmethod
 	# driver is positional-only: subclasses rename it (display/synth) to match the keyword

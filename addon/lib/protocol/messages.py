@@ -2,7 +2,7 @@
 # Copyright 2026 Leonard de Ruijter <alderuijter@gmail.com>
 # License: GNU General Public License version 2.0 or later
 
-"""Message catalog for protocol v2 (JSON Lines).
+"""Message catalog for protocol v3 (JSON Lines).
 
 Message type values marked as mirrored must stay identical to NVDA core's
 ``_remoteClient.protocol.RemoteMessageType``; conformance tests in
@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from enum import IntEnum, StrEnum
 
-PROTOCOL_VERSION: int = 2
+PROTOCOL_VERSION: int = 3
 
 # rd_pipe transport flow control bytes, sent outside any message framing.
 MSG_XON = 0x11
@@ -34,16 +34,12 @@ CHANNEL_NAMES: dict[DriverType, str] = {
 class GenericAttribute(StrEnum):
 	TIME_SINCE_INPUT = "timeSinceInput"
 	SUPPORTED_SETTINGS = "supportedSettings"
-	NVDA_VERSION = "nvdaVersion"
-	RD_ACCESS_VERSION = "rdAccessVersion"
-	PROTOCOL_VERSION = "protocolVersion"
 	CAPS_LOCK_TOGGLE = "capsLockToggle"
 
 
 class RdMessageType(StrEnum):
 	# Mirrored from RemoteMessageType
 	PROTOCOL_VERSION = "protocol_version"
-	PING = "ping"
 	SPEAK = "speak"
 	CANCEL = "cancel"
 	PAUSE_SPEECH = "pause_speech"

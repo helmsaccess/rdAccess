@@ -16,14 +16,14 @@ from typing import Any
 
 import addonHandler
 import queueHandler
+import ui
 import versionInfo
 from baseObject import AutoPropertyObject
 from hwIo.base import IoBase
 from logHandler import log
 
-from . import brailleActions, legacy, utterances
-from .braille import BrailleAttribute, BrailleCommand
-from .legacy import ATTRIBUTE_SEPARATOR, GenericCommand
+from . import brailleActions, utterances
+from .braille import BrailleAttribute
 from .messages import (
 	CHANNEL_NAMES,
 	MSG_XOFF,
@@ -34,10 +34,9 @@ from .messages import (
 	RdMessageType,
 )
 from .serializer import RdJSONSerializer
-from .speech import SpeechAttribute, SpeechCommand
+from .speech import SpeechAttribute
 
 __all__ = [
-	"ATTRIBUTE_SEPARATOR",
 	"MSG_XOFF",
 	"MSG_XON",
 	"PROTOCOL_VERSION",
@@ -45,27 +44,33 @@ __all__ = [
 	"AttributeReceiver",
 	"AttributeT",
 	"BrailleAttribute",
-	"BrailleCommand",
 	"DriverType",
 	"GenericAttribute",
-	"GenericCommand",
 	"PendingValueStore",
+	"ProtocolError",
 	"RdMessageType",
 	"RemoteProtocolHandler",
 	"SpeechAttribute",
-	"SpeechCommand",
 	"attributeReceiver",
 	"attributeSender",
 	"brailleActions",
 	"commandHandler",
-	"legacy",
 	"utterances",
 ]
 
+addonHandler.initTranslation()
 addon: addonHandler.Addon = addonHandler.getCodeAddon()
 SETTING_ATTRIBUTE_PREFIX = "setting_"
 
 AttributeT = str
+MAX_LINE_BYTES = 256 * 1024
+MAX_SOFTWARE_LENGTH = 128
+
+
+class ProtocolError(ValueError):
+	"""The peer violated the protocol; the connection must be dropped."""
+
+
 # Handler functions are stored unbound; the first parameter is the RemoteProtocolHandler instance.
 # It is typed as Any because typing it precisely would make subclass methods (whose self is the
 # subclass) unassignable due to parameter contravariance.
@@ -107,9 +112,14 @@ class CommandHandler(HandlerDecoratorBase[CommandHandlerFuncT]):
 	def __init__(self, messageType: RdMessageType, func: CommandHandlerFuncT):
 		super().__init__(func)
 		self._messageType = messageType
+		self._signature = inspect.signature(func)
 
 	def __call__(self, protocolHandler: RemoteProtocolHandler, **kwargs):
 		log.debug(f"Calling {self!r} for message type {self._messageType!r}")
+		try:
+			self._signature.bind(protocolHandler, **kwargs)
+		except TypeError as e:
+			raise ProtocolError(f"Invalid fields in {self._messageType.value} message") from e
 		return self._func(protocolHandler, **kwargs)
 
 
@@ -253,7 +263,7 @@ class CommandHandlerStore(HandlerStoreBase):
 		log.debug(f"Getting handler on {self!r} to process message type {messageType!r}")
 		handler = self._commandIndex.get(messageType)
 		if handler is None:
-			raise NotImplementedError(f"No command handler for message type {messageType!r}")
+			raise ProtocolError(f"No handler for message type {messageType.value}")
 		handler(self._getOwner(), **kwargs)
 
 
@@ -421,7 +431,9 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 	cachePropertiesByDefault = True
 	# Stateless, so shared by all handlers.
 	_serializer: RdJSONSerializer = RdJSONSerializer()
-	_sendJson: bool = False
+	_peerVerified: bool = False
+	_peerSoftwareText: str | None = None
+	_protocolFailed: bool = False
 
 	def __new__(cls, *args, **kwargs):
 		self = super().__new__(cls, *args, **kwargs)
@@ -446,11 +458,6 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 		super().__init__()
 		self._receiveBuffer = b""
 		self._sendLock = threading.Lock()
-		# Attributes requested before the send side switched to JSON. A JSON-only peer
-		# never answers those, so they are requested again at the switch. The lock makes
-		# recording such a request (any thread) atomic with the switch (IO thread).
-		self._legacyRequestLock = threading.Lock()
-		self._legacyRequestedAttributes: set[AttributeT] = set()
 
 	def terminate(self):
 		try:
@@ -464,69 +471,61 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 			self.terminateIo()
 			self._attributeValueProcessor.clearCache()
 
+	@property
+	def peerSoftware(self) -> str | None:
+		"""Program and version the peer announced in its protocol_version message."""
+		return self._peerSoftwareText
+
+	@staticmethod
+	def _ownSoftware() -> str:
+		return f"rdAccess {addon.version} / NVDA {versionInfo.version_detailed}"[:MAX_SOFTWARE_LENGTH]
+
+	@abstractmethod
+	def _disconnectOnProtocolError(self):
+		"""Drop this connection the way the concrete handler or driver does on fatal errors."""
+		raise NotImplementedError
+
+	def _failProtocol(self, reason: str):
+		if self._protocolFailed:
+			return
+		self._protocolFailed = True
+		# Never log the payload of an invalid message.
+		log.error(f"Protocol error on {self!r}: {reason}")
+		self._disconnectOnProtocolError()
+
 	def _onReceive(self, message: bytes):
-		if self._receiveBuffer:
-			message = self._receiveBuffer + message
+		if self._protocolFailed:
+			return
+		lines = (self._receiveBuffer + message).split(RdJSONSerializer.SEP)
+		self._receiveBuffer = lines.pop()
+		if len(self._receiveBuffer) > MAX_LINE_BYTES or any(len(line) > MAX_LINE_BYTES for line in lines):
 			self._receiveBuffer = b""
-		while message:
-			firstByte = message[0]
-			if firstByte == RdJSONSerializer.SEP[0]:
-				# Tolerate stray separators between JSON lines.
-				message = message[1:]
-			elif firstByte == ord("{"):
-				line, sep, message = message.partition(RdJSONSerializer.SEP)
-				if not sep:
-					self._receiveBuffer = line
-					return
-				try:
-					self._handleJsonLine(line)
-				except Exception:
-					log.error(f"Error handling JSON line: {line!r}", exc_info=True)
-			elif firstByte == self.driverType:
-				message = self._parseLegacyFrame(message)
-			else:
-				raise RuntimeError(f"Unexpected payload: {message}")
-
-	def _parseLegacyFrame(self, message: bytes) -> bytes:
-		"""Dispatch one legacy frame from ``message``, buffering partial frames.
-
-		Returns the remaining bytes after the frame, or ``b""`` when the frame is
-		incomplete and has been stashed in the receive buffer.
-		"""
-		parsed = legacy.parseFrame(message)
-		if parsed is None:
-			log.debug(f"Incomplete legacy frame, buffering {len(message)} bytes")
-			self._receiveBuffer = message
-			return b""
-		command, payload, rest = parsed
-		try:
-			self._handleLegacyFrame(command, payload)
-		except Exception:
-			log.error(f"Error handling legacy frame with command {command!r}", exc_info=True)
-		return rest
-
-	def _handleLegacyFrame(self, command: int, payload: bytes):
-		messageType, kwargs = legacy.decodeCommandPayload(self.driverType, command, payload)
-		self._handleMessage(messageType, kwargs)
+			self._failProtocol("Message line is too long")
+			return
+		for line in lines:
+			if self._protocolFailed:
+				return
+			try:
+				self._handleJsonLine(line)
+			except ProtocolError as e:
+				self._failProtocol(str(e))
+			except Exception:
+				log.error("Error handling incoming message", exc_info=True)
 
 	def _handleJsonLine(self, line: bytes):
 		try:
 			obj = self._serializer.deserialize(line)
-		except ValueError:
-			log.error(f"Error parsing incoming JSON line: {line!r}", exc_info=True)
-			return
+		except (ValueError, TypeError, AttributeError) as e:
+			raise ProtocolError("Incoming line is not valid JSON") from e
 		if not isinstance(obj, dict):
-			log.error(f"Incoming JSON line is not an object: {line!r}")
-			return
-		# A peer that speaks JSON is at least version 2, whether or not its
-		# protocol_version message has arrived yet.
-		self._notePeerProtocolVersion(PROTOCOL_VERSION)
+			raise ProtocolError("Incoming line is not a JSON object")
 		typeValue = obj.pop("type", None)
 		try:
 			messageType = RdMessageType(typeValue)
-		except ValueError:
-			log.warning(f"Unknown message type received: {typeValue!r}")
-			return
+		except ValueError as e:
+			raise ProtocolError("Unknown message type") from e
+		if not self._peerVerified and messageType is not RdMessageType.PROTOCOL_VERSION:
+			raise ProtocolError(f"Received {messageType.value} before protocol_version")
 		self._handleMessage(messageType, obj)
 
 	def _handleMessage(self, messageType: RdMessageType, kwargs: dict[str, Any]):
@@ -535,79 +534,65 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 
 	@commandHandler(RdMessageType.ATTRIBUTE_REQUEST)
 	def _command_attributeRequest(self, attribute: AttributeT):
+		if not isinstance(attribute, str) or not self._attributeSenderStore.isAttributeSupported(attribute):
+			raise ProtocolError("Request for an unknown attribute")
 		self._attributeSenderStore(attribute)
 
 	@commandHandler(RdMessageType.ATTRIBUTE_VALUE)
 	def _command_attributeValue(self, attribute: AttributeT, value: Any):
-		self._attributeValueProcessor(attribute, value)
-
-	@commandHandler(RdMessageType.PING)
-	def _command_ping(self):
-		pass
+		if not isinstance(attribute, str) or not self._attributeValueProcessor.isAttributeSupported(
+			attribute,
+		):
+			raise ProtocolError("Value for an unknown attribute")
+		try:
+			self._attributeValueProcessor(attribute, value)
+		except ValueError as e:
+			raise ProtocolError("Invalid attribute value") from e
 
 	@commandHandler(RdMessageType.PROTOCOL_VERSION)
-	def _command_protocolVersion(self, version: int, channel: str | None = None):
-		if channel is not None and channel != CHANNEL_NAMES[self.driverType]:
-			log.error(f"Protocol version message for unexpected channel {channel!r} on {self!r}")
+	def _command_protocolVersion(self, version: Any, channel: Any, software: Any):
+		ownChannel = CHANNEL_NAMES[self.driverType]
+		softwareValid = isinstance(software, str) and len(software) <= MAX_SOFTWARE_LENGTH
+		if type(version) is int and version == PROTOCOL_VERSION and channel == ownChannel and softwareValid:
+			self._peerSoftwareText = software
+			self._peerVerified = True
 			return
-		self._notePeerProtocolVersion(version)
+		peerSoftware = software[:MAX_SOFTWARE_LENGTH] if isinstance(software, str) else "unknown software"
+		peerVersion = version if type(version) is int else "unknown"
+		self._reportIncompatiblePeer(peerVersion, peerSoftware)
+		raise ProtocolError(f"Incompatible peer: version {peerVersion!r}, channel {channel!r}")
 
-	def _notePeerProtocolVersion(self, version: int):
-		if version > self._peerProtocolVersion:
-			self._attributeValueProcessor.setValue(GenericAttribute.PROTOCOL_VERSION, version)
-
-	@property
-	def _peerProtocolVersion(self) -> int:
-		return self._attributeValueProcessor.getValue(
-			GenericAttribute.PROTOCOL_VERSION,
-			fallBackToDefault=True,
+	def _reportIncompatiblePeer(self, peerVersion: object, peerSoftware: str):
+		# Translators: Reported when the other side of a remote session speaks another protocol version.
+		# {peer} is the peer software, {peerVersion} and {version} are protocol versions,
+		# {own} is the software of this side.
+		message = _(
+			"Remote session rejected: peer {peer} speaks protocol {peerVersion}, "
+			"protocol {version} is expected ({own}).",
+		).format(
+			peer=peerSoftware,
+			peerVersion=peerVersion,
+			version=PROTOCOL_VERSION,
+			own=self._ownSoftware(),
 		)
+		log.error(message)
+		queueHandler.queueFunction(queueHandler.eventQueue, ui.message, message)
 
-	@attributeSender(GenericAttribute.PROTOCOL_VERSION)
-	def _outgoing_protocolVersion(self) -> int:
-		return PROTOCOL_VERSION
-
-	@attributeReceiver(GenericAttribute.PROTOCOL_VERSION, defaultValue=1)
-	def _incoming_protocolVersion(self, value: int) -> int:
-		return max(value, self._peerProtocolVersion)
-
-	@_incoming_protocolVersion.updateCallback
-	def _post_protocolVersion(self, _attribute: AttributeT, value: int):
-		self._handlePeerProtocolVersionChange(value)
-
-	def _handlePeerProtocolVersionChange(self, version: int):
-		if version < PROTOCOL_VERSION or self._sendJson:
-			return
-		log.debug(f"Peer speaks protocol version {version}, switching to JSON Lines on {self!r}")
-		with self._legacyRequestLock:
-			self._sendJson = True
-			legacyRequested, self._legacyRequestedAttributes = self._legacyRequestedAttributes, set()
+	def sendHello(self):
+		"""Send the protocol_version message; the first message of every connection."""
 		self.sendMessage(
 			RdMessageType.PROTOCOL_VERSION,
 			version=PROTOCOL_VERSION,
 			channel=CHANNEL_NAMES[self.driverType],
+			software=self._ownSoftware(),
 		)
-		for attribute in sorted(legacyRequested):
-			# Still unanswered: the peer may not understand legacy requests at all, and the
-			# pending flag would otherwise suppress every later request on this connection.
-			if self._attributeValueProcessor.isAttributeRequestPending(attribute):
-				log.debug(f"Requesting remote attribute {attribute!r} again in JSON Lines")
-				self.sendMessage(RdMessageType.ATTRIBUTE_REQUEST, attribute=attribute)
-
-	def pushProtocolVersion(self):
-		"""Push our protocol version to the peer; call once when a connection is established."""
-		self._attributeSenderStore(GenericAttribute.PROTOCOL_VERSION)
 
 	@abstractmethod
 	def _incoming_setting(self, attribute: AttributeT, value: Any):
 		raise NotImplementedError
 
 	def sendMessage(self, messageType: RdMessageType, **payload: Any):
-		if self._sendJson:
-			data = self._serializer.serialize(type=messageType, **payload)
-		else:
-			command, commandPayload = legacy.encodeCommandPayload(self.driverType, messageType, payload)
-			data = legacy.packFrame(self.driverType, command, commandPayload)
+		data = self._serializer.serialize(type=messageType, **payload)
 		# IoBase.write reuses a single OVERLAPPED structure per device and byte-mode
 		# channels give no message atomicity, so writes from concurrent threads
 		# (main thread, IO thread, braille background thread) must be serialized.
@@ -624,10 +609,6 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 			return
 		log.debug(f"Requesting remote attribute {attribute!r}")
 		self._attributeValueProcessor.setAttributeRequestPending(attribute)
-		with self._legacyRequestLock:
-			# The switch to JSON is permanent, so a request not recorded here is sent as JSON.
-			if not self._sendJson:
-				self._legacyRequestedAttributes.add(attribute)
 		self.sendMessage(RdMessageType.ATTRIBUTE_REQUEST, attribute=attribute)
 
 	def _safeWait(self, predicate: Callable[[], bool], timeout: float | None = None):
@@ -707,21 +688,3 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 	@abstractmethod
 	def _onReadError(self, error: int) -> bool:
 		return False
-
-	@attributeSender(GenericAttribute.NVDA_VERSION)
-	def _outgoing_nvdaVersion(self) -> str:
-		return versionInfo.version_detailed
-
-	_incoming_nvdaVersion = AttributeReceiver(GenericAttribute.NVDA_VERSION, defaultValue="0.0.0")
-
-	def _get_nvdaVersion(self) -> str:
-		return self._getRemoteAttributeValueWithFallback(GenericAttribute.NVDA_VERSION)
-
-	@attributeSender(GenericAttribute.RD_ACCESS_VERSION)
-	def _outgoing_rdAccessVersion(self) -> str:
-		return addon.version
-
-	_incoming_rdAccessVersion = AttributeReceiver(GenericAttribute.RD_ACCESS_VERSION, defaultValue="0.0")
-
-	def _get_rdAccessVersion(self) -> str:
-		return self._getRemoteAttributeValueWithFallback(GenericAttribute.RD_ACCESS_VERSION)

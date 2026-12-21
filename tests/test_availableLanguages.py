@@ -9,20 +9,13 @@ from __future__ import annotations
 import unittest
 
 from lib import protocol
-from lib.protocol import legacy
 from lib.protocol.speech import decodeAvailableLanguages, encodeAvailableLanguages
 
-from tests._fakes import FakeHandlerBase, buildMessage
+from tests._fakes import FakeHandlerBase, jsonLine
 
 
 def _attrPush(attribute: str, value) -> bytes:
-	payload = (
-		protocol.ATTRIBUTE_SEPARATOR
-		+ attribute.encode("ASCII")
-		+ protocol.ATTRIBUTE_SEPARATOR
-		+ legacy.encodeAttributeValue(attribute, value)
-	)
-	return buildMessage(protocol.DriverType.SPEECH, protocol.GenericCommand.ATTRIBUTE, payload)
+	return jsonLine("attribute_value", attribute=attribute, value=value)
 
 
 class AttributeNameTests(unittest.TestCase):
@@ -49,7 +42,7 @@ class DecodeTests(unittest.TestCase):
 		self.assertEqual(decodeAvailableLanguages(["en", "nl"], {"fr"}), {"en", "nl"})
 
 	def test_set_input_accepted(self):
-		"""The legacy pickle path may deliver a set rather than a list."""
+		"""A set is accepted as well as a list."""
 		self.assertEqual(decodeAvailableLanguages({"en"}, {"fr"}), {"en"})
 
 	def test_none_member_preserved(self):

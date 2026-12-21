@@ -10,26 +10,16 @@ import time
 import unittest
 
 from lib import protocol
-from lib.protocol import legacy
 
-from tests._fakes import FakeHandlerBase, buildMessage
+from tests._fakes import FakeHandlerBase, jsonLine
 
 
 def _attrRequest(attribute: str) -> bytes:
-	"""Raw ATTRIBUTE request message (empty value) as a v1 peer would send it."""
-	payload = protocol.ATTRIBUTE_SEPARATOR + attribute.encode("ASCII") + protocol.ATTRIBUTE_SEPARATOR
-	return buildMessage(protocol.DriverType.SPEECH, protocol.GenericCommand.ATTRIBUTE, payload)
+	return jsonLine("attribute_request", attribute=attribute)
 
 
 def _attrPush(attribute: str, value) -> bytes:
-	"""Raw ATTRIBUTE value push message as a v1 peer would send it."""
-	payload = (
-		protocol.ATTRIBUTE_SEPARATOR
-		+ attribute.encode("ASCII")
-		+ protocol.ATTRIBUTE_SEPARATOR
-		+ legacy.encodeAttributeValue(attribute, value)
-	)
-	return buildMessage(protocol.DriverType.SPEECH, protocol.GenericCommand.ATTRIBUTE, payload)
+	return jsonLine("attribute_value", attribute=attribute, value=value)
 
 
 class LanguageSender(FakeHandlerBase):
@@ -51,17 +41,11 @@ class TestRequestPath(unittest.TestCase):
 		self.assertEqual(len(self.handler._dev.writes), 1)
 
 	def test_reply_payload_contains_attribute_and_value(self):
-		"""The written reply embeds ``language`` and the encoded value in its payload."""
 		self.handler._onReceive(_attrRequest(protocol.SpeechAttribute.LANGUAGE))
-		written = self.handler._dev.writes[0]
-		expected_payload = (
-			protocol.ATTRIBUTE_SEPARATOR
-			+ b"language"
-			+ protocol.ATTRIBUTE_SEPARATOR
-			+ legacy.encodeAttributeValue(protocol.SpeechAttribute.LANGUAGE, "nl")
+		self.assertEqual(
+			self.handler._dev.writes,
+			[jsonLine("attribute_value", attribute="language", value="nl")],
 		)
-		# The written message is a full wire message; the payload starts at byte 4.
-		self.assertIn(expected_payload, written)
 
 
 class LanguageReceiver(FakeHandlerBase):
@@ -501,6 +485,15 @@ class TestCapsLockToggleReceiver(unittest.TestCase):
 		)
 		self.assertIs(val, False)
 
+	def test_null_means_unknown(self):
+		self.handler._onReceive(_jsonAttrPush(self.handler, protocol.GenericAttribute.CAPS_LOCK_TOGGLE, None))
+		val = self.handler._attributeValueProcessor.getValue(
+			protocol.GenericAttribute.CAPS_LOCK_TOGGLE,
+			fallBackToDefault=True,
+		)
+		self.assertIsNone(val)
+		self.assertEqual(self.handler.disconnects, 0)
+
 
 class CapsLockToggleSender(FakeHandlerBase):
 	"""Mirrors the sender declaration on the server's RemoteDriver, minus the OS state read."""
@@ -513,7 +506,6 @@ class CapsLockToggleSender(FakeHandlerBase):
 class TestCapsLockToggleSender(unittest.TestCase):
 	def setUp(self):
 		self.handler = CapsLockToggleSender()
-		self.handler._sendJson = True
 		self.addCleanup(self.handler.terminate)
 
 	def test_sender_store_writes_one_json_line(self):

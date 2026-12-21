@@ -6,11 +6,11 @@
 
 from __future__ import annotations
 
-import sys
 from typing import Any
 
 from hwIo.base import IoBase
 from lib import protocol
+from lib.protocol.serializer import RdJSONSerializer
 
 
 class FakeIo(IoBase):
@@ -34,36 +34,41 @@ class FakeIo(IoBase):
 
 
 class FakeHandlerBase(protocol.RemoteProtocolHandler):
-	"""Concrete RemoteProtocolHandler attached to a FakeIo device."""
+	"""Concrete RemoteProtocolHandler attached to a FakeIo device.
+
+	``verified=False`` leaves the peer's protocol_version outstanding.
+	"""
 
 	driverType = protocol.DriverType.SPEECH
 
-	def __init__(self):
+	def __init__(self, verified: bool = True):
 		super().__init__()
 		self._dev = FakeIo()
+		self._peerVerified = verified
+		self.disconnects = 0
 
 	def _onReadError(self, error: int) -> bool:
 		return False
+
+	def _disconnectOnProtocolError(self):
+		self.disconnects += 1
 
 	def _incoming_setting(self, attribute: protocol.AttributeT, value: Any):
 		raise NotImplementedError
 
 
-def buildMessage(driverType: int, command: int, payload: bytes = b"") -> bytes:
-	"""Construct a wire message as the remote end would send it."""
-	return bytes((
-		driverType,
-		command,
-		*len(payload).to_bytes(length=2, byteorder=sys.byteorder, signed=False),
-		*payload,
-	))
+def jsonLine(messageType: str, **fields: Any) -> bytes:
+	"""A message as the peer would put it on the wire."""
+	return RdJSONSerializer().serialize(type=messageType, **fields)
 
 
-def speakFrame(sequence: list) -> bytes:
-	"""Legacy SPEAK frame as a v1 speech peer would send it."""
-	command, payload = protocol.legacy.encodeCommandPayload(
-		protocol.DriverType.SPEECH,
-		protocol.RdMessageType.SPEAK,
-		{"sequence": sequence},
-	)
-	return buildMessage(protocol.DriverType.SPEECH, command, payload)
+def helloLine(
+	version: int = protocol.PROTOCOL_VERSION,
+	channel: str = "NVDA-SPEECH",
+	software: str = "peer 1.0",
+) -> bytes:
+	return jsonLine("protocol_version", version=version, channel=channel, software=software)
+
+
+def speakLine(sequence: list, utterance: int = 1, **fields: Any) -> bytes:
+	return jsonLine("speak", sequence=sequence, utterance=utterance, **fields)

@@ -17,7 +17,7 @@ from typing import Any
 from lib import protocol
 from lib.protocol.messages import RdMessageType
 
-from tests._fakes import FakeIo, buildMessage, speakFrame
+from tests._fakes import FakeIo, speakLine
 
 DISPATCH_TIMEOUT = 2.0
 
@@ -32,6 +32,7 @@ class _RawDispatchRecorder(protocol.RemoteProtocolHandler):
 	def __init__(self):
 		super().__init__()
 		self._dev = FakeIo()
+		self._peerVerified = True
 		self.speakThreads: list[int] = []
 		self.speakHandled = threading.Event()
 		self.callbackThreads: list[int] = []
@@ -40,11 +41,14 @@ class _RawDispatchRecorder(protocol.RemoteProtocolHandler):
 	def _onReadError(self, error: int) -> bool:
 		return False
 
+	def _disconnectOnProtocolError(self):
+		pass
+
 	def _incoming_setting(self, attribute: protocol.AttributeT, value: Any):
 		raise NotImplementedError
 
 	@protocol.commandHandler(RdMessageType.SPEAK)
-	def _command_speak(self, sequence: list):
+	def _command_speak(self, sequence: list, utterance: int):
 		self.speakThreads.append(threading.get_ident())
 		self.speakHandled.set()
 
@@ -70,11 +74,7 @@ class InlineDispatchTests(unittest.TestCase):
 		self.assertEqual(threads, [threading.get_ident()])
 
 	def test_jsonMessageIsHandledOnTheReceivingThread(self):
-		self.handler._onReceive(b'{"type": "speak", "sequence": ["hello"]}\n')
-		self._assertHandledOnCallingThread(self.handler.speakHandled, self.handler.speakThreads)
-
-	def test_legacyFrameIsHandledOnTheReceivingThread(self):
-		self.handler._onReceive(speakFrame(["hello"]))
+		self.handler._onReceive(speakLine(["hello"]))
 		self._assertHandledOnCallingThread(self.handler.speakHandled, self.handler.speakThreads)
 
 	def test_attributeUpdateCallbackRunsOnTheSettingThread(self):
@@ -82,17 +82,7 @@ class InlineDispatchTests(unittest.TestCase):
 		self._assertHandledOnCallingThread(self.handler.callbackRan, self.handler.callbackThreads)
 
 	def test_jsonHandlerErrorDoesNotDropSubsequentMessages(self):
-		chunk = b'{"type": "cancel"}\n{"type": "speak", "sequence": ["after error"]}\n'
-		self.handler._onReceive(chunk)
-		self.assertEqual(len(self.handler.speakThreads), 1)
-
-	def test_legacyHandlerErrorDoesNotDropSubsequentFrames(self):
-		command, payload = protocol.legacy.encodeCommandPayload(
-			protocol.DriverType.SPEECH,
-			RdMessageType.CANCEL,
-			{},
-		)
-		chunk = buildMessage(protocol.DriverType.SPEECH, command, payload) + speakFrame(["after error"])
+		chunk = b'{"type": "cancel"}\n' + speakLine(["after error"])
 		self.handler._onReceive(chunk)
 		self.assertEqual(len(self.handler.speakThreads), 1)
 

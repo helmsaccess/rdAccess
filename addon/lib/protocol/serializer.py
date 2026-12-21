@@ -2,7 +2,7 @@
 # Copyright 2026 Leonard de Ruijter <alderuijter@gmail.com>
 # License: GNU General Public License version 2.0 or later
 
-"""JSON Lines serializer for protocol v2.
+"""JSON Lines serializer for protocol v3.
 
 The wire format follows NVDA core's ``_remoteClient.serializer``: one UTF-8 encoded
 JSON object per line with a mandatory ``type`` field. Speech sequences encode as
@@ -167,8 +167,23 @@ def decodeAttributeValue(attribute: str, value: Any) -> Any:
 	return value
 
 
-_encoder = RdAccessJSONEncoder()
-_decoder = json.JSONDecoder(object_hook=_asSequence)
+_encoder = RdAccessJSONEncoder(allow_nan=False)
+
+
+def _objectFromPairs(pairs: list[tuple[str, Any]]) -> JSONDict:
+	dct: JSONDict = {}
+	for key, value in pairs:
+		if key in dct:
+			raise ValueError("Duplicate key in JSON object")
+		dct[key] = value
+	return _asSequence(dct)
+
+
+def _rejectConstant(name: str) -> Any:
+	raise ValueError(f"Invalid JSON constant {name}")
+
+
+_decoder = json.JSONDecoder(object_pairs_hook=_objectFromPairs, parse_constant=_rejectConstant)
 
 
 class RdJSONSerializer:

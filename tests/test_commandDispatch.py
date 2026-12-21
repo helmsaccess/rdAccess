@@ -11,10 +11,7 @@ import unittest
 from lib import protocol
 from lib.protocol.messages import RdMessageType
 
-from tests._fakes import FakeHandlerBase, buildMessage, speakFrame
-
-# ATTRIBUTE_SEPARATOR is b"`" (0x60)
-_SEP = protocol.ATTRIBUTE_SEPARATOR
+from tests._fakes import FakeHandlerBase, jsonLine, speakLine
 
 
 class _SpeakRecorder(FakeHandlerBase):
@@ -25,7 +22,7 @@ class _SpeakRecorder(FakeHandlerBase):
 		self.speak_calls: list[list] = []
 
 	@protocol.commandHandler(RdMessageType.SPEAK)
-	def _command_speak(self, sequence: list):
+	def _command_speak(self, sequence: list, utterance: int = 1):
 		self.speak_calls.append(sequence)
 
 
@@ -38,7 +35,7 @@ class _MultiCommandRecorder(FakeHandlerBase):
 		self.cancel_calls: int = 0
 
 	@protocol.commandHandler(RdMessageType.SPEAK)
-	def _command_speak(self, sequence: list):
+	def _command_speak(self, sequence: list, utterance: int = 1):
 		self.speak_calls.append(sequence)
 
 	@protocol.commandHandler(RdMessageType.CANCEL)
@@ -82,12 +79,12 @@ class TestCommandDispatchViaOnReceive(unittest.TestCase):
 
 	def test_speak_handler_called_once_with_correct_payload(self):
 		"""_onReceive routes SPEAK to the decorated handler with the decoded sequence."""
-		self.handler._onReceive(speakFrame(["hello"]))
+		self.handler._onReceive(speakLine(["hello"]))
 		self.assertEqual(self.handler.speak_calls, [["hello"]])
 
 	def test_speak_handler_called_once_not_multiple_times(self):
 		"""Each message produces exactly one handler invocation."""
-		self.handler._onReceive(speakFrame(["world"]))
+		self.handler._onReceive(speakLine(["world"]))
 		self.assertEqual(len(self.handler.speak_calls), 1)
 
 
@@ -105,15 +102,15 @@ class TestCommandDispatchViaStore(unittest.TestCase):
 
 
 class TestUnknownCommandRaisesNotImplementedError(unittest.TestCase):
-	"""Dispatching an unregistered message type raises NotImplementedError from the store."""
+	"""Dispatching an unregistered message type raises ProtocolError from the store."""
 
 	def setUp(self):
 		self.handler = _SpeakRecorder()
 		self.addCleanup(self.handler.terminate)
 
 	def test_unregistered_command_raises(self):
-		"""TONE has no handler in _SpeakRecorder; the store must raise NotImplementedError."""
-		with self.assertRaises(NotImplementedError):
+		"""TONE has no handler in _SpeakRecorder; the store must raise ProtocolError."""
+		with self.assertRaises(protocol.ProtocolError):
 			self.handler._commandHandlerStore(RdMessageType.TONE, hz=440.0)
 
 
@@ -172,7 +169,7 @@ class TestPlainOverrideUnregistersCommand(unittest.TestCase):
 	def test_plain_override_causes_not_implemented(self):
 		handler = _Sub2PlainOverride()
 		self.addCleanup(handler.terminate)
-		with self.assertRaises(NotImplementedError):
+		with self.assertRaises(protocol.ProtocolError):
 			handler._commandHandlerStore(RdMessageType.CANCEL)
 
 
@@ -196,42 +193,31 @@ class TestInstanceIsolation(unittest.TestCase):
 		self.assertEqual(self.a.speak_calls, [])
 
 
-class TestBuiltInAttributeHandler(unittest.TestCase):
-	"""ATTRIBUTE frames are normalized into attribute request/value messages.
+class _AttributeServer(FakeHandlerBase):
+	@protocol.attributeSender("testAttribute")
+	def _outgoing_testAttribute(self) -> str:
+		return "reply"
 
-	When a peer requests NVDA_VERSION (empty rawValue), _handleMessage calls
-	_attributeSenderStore which invokes _outgoing_nvdaVersion, which writes the
-	version bytes back through FakeIo.  The stubbed versionInfo.version_detailed
-	is '2026.1.0-test'.
-	"""
+
+class TestBuiltInAttributeHandler(unittest.TestCase):
+	"""attribute_request messages reach the registered attribute sender."""
 
 	def setUp(self):
-		self.handler = FakeHandlerBase()
+		self.handler = _AttributeServer()
 		self.addCleanup(self.handler.terminate)
 
-	def _make_attribute_request(self, attribute: str) -> bytes:
-		"""Build an ATTRIBUTE wire message that requests (empty value) the given attribute name."""
-		# payload layout: SEP + attributeName + SEP + rawValue(empty)
-		payload = _SEP + attribute.encode("ASCII") + _SEP
-		return buildMessage(
-			protocol.DriverType.SPEECH,
-			protocol.GenericCommand.ATTRIBUTE,
-			payload,
+	def test_request_writes_reply(self):
+		self.handler._onReceive(jsonLine("attribute_request", attribute="testAttribute"))
+		self.assertEqual(
+			self.handler._dev.writes,
+			[jsonLine("attribute_value", attribute="testAttribute", value="reply")],
 		)
+		self.assertEqual(self.handler.disconnects, 0)
 
-	def test_attribute_handler_registered(self):
-		"""ATTRIBUTE frames must be dispatchable without NotImplementedError."""
-		msg = self._make_attribute_request(protocol.GenericAttribute.NVDA_VERSION)
-		# If the handling is missing this raises; we just verify it doesn't.
-		self.handler._onReceive(msg)
-
-	def test_nvda_version_request_writes_reply(self):
-		"""A NVDA_VERSION attribute request causes a write containing the version string."""
-		msg = self._make_attribute_request(protocol.GenericAttribute.NVDA_VERSION)
-		self.handler._onReceive(msg)
-		self.assertGreater(len(self.handler._dev.writes), 0, "Expected at least one write to FakeIo")
-		combined = b"".join(self.handler._dev.writes)
-		self.assertIn(b"2026.1.0-test", combined)
+	def test_request_for_unknown_attribute_is_a_protocol_error(self):
+		self.handler._onReceive(jsonLine("attribute_request", attribute="nvdaVersion"))
+		self.assertEqual(self.handler._dev.writes, [])
+		self.assertEqual(self.handler.disconnects, 1)
 
 
 if __name__ == "__main__":

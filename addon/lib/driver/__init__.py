@@ -119,13 +119,16 @@ class RemoteDriver(protocol.RemoteProtocolHandler, driverHandler.Driver):
 	def _handleRemoteDisconnect(self):
 		return
 
+	def _disconnectOnProtocolError(self):
+		self._handleRemoteDisconnect()
+
 	def _onReceive(self, message: bytes):
 		if len(message) == 1:
 			command = message[0]
 			if command == protocol.MSG_XON:
 				self._connected = True
 				self._connectTick = inputTime.getTickCount()
-				self.pushProtocolVersion()
+				self.sendHello()
 				return
 			elif command == protocol.MSG_XOFF:
 				log.debugWarning("MSG_XOFF message received, connection closed")

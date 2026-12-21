@@ -25,7 +25,6 @@ class MessageTypeConformanceTests(unittest.TestCase):
 
 	MIRRORED_MEMBERS = (
 		"PROTOCOL_VERSION",
-		"PING",
 		"SPEAK",
 		"CANCEL",
 		"PAUSE_SPEECH",
@@ -85,8 +84,7 @@ class SerializerConformanceTests(unittest.TestCase):
 			("wave", {"fileName": "waves/browseMode.wav"}),
 			("index", {"index": 5}),
 			("display", {"cells": [0, 1, 255]}),
-			("protocol_version", {"version": 2}),
-			("ping", {}),
+			("protocol_version", {"version": 3, "channel": "NVDA-SPEECH", "software": "x"}),
 		)
 		for msgType, payload in cases:
 			with self.subTest(type=msgType):

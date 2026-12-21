@@ -67,16 +67,9 @@ class SendMessageThreadSafetyTests(unittest.TestCase):
 			"sendMessage allowed concurrent writes to the device",
 		)
 
-	def test_jsonWritesAreSerializedAcrossThreads(self):
+	def test_writesAreSerializedAcrossThreads(self):
 		handler = FakeHandlerBase()
 		handler._dev = _ConcurrencyProbeIo()
-		handler._sendJson = True
-		self._assertSerialized(handler)
-
-	def test_legacyWritesAreSerializedAcrossThreads(self):
-		handler = FakeHandlerBase()
-		handler._dev = _ConcurrencyProbeIo()
-		self.assertFalse(handler._sendJson)
 		self._assertSerialized(handler)
 
 
