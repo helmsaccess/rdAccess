@@ -31,6 +31,8 @@ else:
 	nvdaCompat = addon.loadModule("lib.nvdaCompat")
 	AUTOMATIC_PORT = nvdaCompat.BRAILLE_AUTOMATIC_PORT
 
+addonHandler.initTranslation()
+
 
 class remoteSynthDriver(driver.RemoteDriver, synthDriverHandler.SynthDriver):
 	# Translators: Name for the remote speech synthesizer.

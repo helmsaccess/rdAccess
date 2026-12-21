@@ -29,6 +29,8 @@ else:
 	rdPipe = addon.loadModule("lib.rdPipe")
 	wtsVirtualChannel = addon.loadModule("lib.wtsVirtualChannel")
 
+addonHandler.initTranslation()
+
 
 def dumpRegistryKey(
 	hive,

@@ -20,6 +20,8 @@ else:
 	nvdaCompat = addon.loadModule("lib.nvdaCompat")
 	protocol = addon.loadModule("lib.protocol")
 
+addonHandler.initTranslation()
+
 
 class RemoteBrailleDisplayDriver(driver.RemoteDriver, nvdaCompat.BrailleDisplayDriver):
 	# Translators: Name for a remote braille display.

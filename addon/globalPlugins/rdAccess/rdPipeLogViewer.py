@@ -15,6 +15,8 @@ else:
 	addon: addonHandler.Addon = addonHandler.getCodeAddon()
 	rdPipe = addon.loadModule("lib.rdPipe")
 
+addonHandler.initTranslation()
+
 
 class RdPipeLogViewer(logViewer.LogViewer):
 	"""Viewer for the log of the component that connects NVDA to the remote desktop client."""

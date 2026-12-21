@@ -31,6 +31,8 @@ else:
 	nvdaCompat = addon.loadModule("lib.nvdaCompat")
 	protocol = addon.loadModule("lib.protocol")
 
+addonHandler.initTranslation()
+
 
 MAX_TIME_SINCE_INPUT_FOR_REMOTE_SESSION_FOCUS = 200
 ERROR_BROKEN_PIPE = 109

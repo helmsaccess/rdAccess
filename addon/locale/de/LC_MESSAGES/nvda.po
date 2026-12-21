@@ -23,7 +23,7 @@ msgstr ""
 #. Translators: Name for a remote braille display.
 #: addon/brailleDisplayDrivers/remote.py:26
 msgid "Remote Braille"
-msgstr "Unterstützung der Braillezeile via Remote"
+msgstr "Remote-Braillezeile"
 
 #. Translators: Title of the diagnostics report dialog.
 #: addon/globalPlugins/rdAccess/diagnostics.py:129
@@ -171,7 +171,7 @@ msgstr "getrennt"
 #: addon/globalPlugins/rdAccess/handlers/_remoteHandler.py:107
 #, python-brace-format
 msgid "Remote {} {}"
-msgstr "Remote {} {}"
+msgstr "Remote-{} {}"
 
 #. Translators: A choice in the settings panel: another computer connects to this computer.
 #: addon/lib/configuration.py:29
@@ -238,7 +238,7 @@ msgstr "eine ältere Erweiterung"
 #. Translators: Name for the remote speech synthesizer.
 #: addon/synthDrivers/remote.py:37
 msgid "Remote speech"
-msgstr "Unterstützung der Sprachausgabe via Remote"
+msgstr "Remote-Sprachausgabe"
 
 #. Translators: The name of a remote synthesizer setting to select the fallback synthesizer.
 #: addon/synthDrivers/remote.py:50
