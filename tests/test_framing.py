@@ -84,6 +84,33 @@ class TestCoalescedMessages(FramingTestCase):
 		self.assertEqual(self.handler.speak_sequences, [["first"], ["second"]])
 
 
+class TestFirstByte(FramingTestCase):
+	def test_binary_first_byte_is_dropped_without_buffering(self):
+		self.handler._onReceive(b"S" + b"\x00" * 1000)
+		self.assertEqual(self.handler.disconnects, 1)
+		self.assertEqual(self.handler._receiveBuffer, b"")
+		self.handler._onReceive(b"\x00" * (protocol.MAX_LINE_BYTES * 2))
+		self.assertEqual(self.handler._receiveBuffer, b"")
+		self.assertEqual(self.handler.disconnects, 1)
+
+	def test_binary_first_byte_is_reported_as_incompatible_peer(self):
+		import queueHandler
+		import ui
+
+		ui.messages.clear()
+		queueHandler.queuedFunctions.clear()
+		self.handler._onReceive(b"S\x53\x00\x00\n")
+		queueHandler.pumpAll()
+		(message,) = ui.messages
+		self.assertIn("Update the add-on on the remote computer.", message)
+
+	def test_only_the_first_byte_of_a_connection_is_checked(self):
+		self.handler._onReceive(b"{")
+		self.handler._onReceive(b'"type": "speak", "sequence": ["x"], "utterance": 1}\n')
+		self.assertEqual(self.handler.speak_sequences, [["x"]])
+		self.assertEqual(self.handler.disconnects, 0)
+
+
 class TestInvalidInput(FramingTestCase):
 	def assertDisconnected(self, data: bytes):
 		self.handler._onReceive(data)

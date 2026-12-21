@@ -70,8 +70,7 @@ class RemoteDriver(protocol.RemoteProtocolHandler, driverHandler.Driver):
 		super().__init__()
 		self._connected = False
 		for _portType, _portId, port, _portInfo in self._getTryPorts(port):  # noqa: B020
-			for attr in self._attributesToPreRequestOnInit:
-				self._attributeValueProcessor.setAttributeRequestPending(attr)
+			self._markPreRequestedAttributesPending()
 			try:
 				self._dev = wtsVirtualChannel.WTSVirtualChannel(
 					port,
@@ -122,10 +121,21 @@ class RemoteDriver(protocol.RemoteProtocolHandler, driverHandler.Driver):
 	def _disconnectOnProtocolError(self):
 		self._handleRemoteDisconnect()
 
+	def _markPreRequestedAttributesPending(self):
+		# The client pushes these values right after this side's hello, so they are never requested.
+		for attr in self._attributesToPreRequestOnInit:
+			self._attributeValueProcessor.setAttributeRequestPending(attr)
+
+	def _startConnection(self):
+		"""Every XON announces a client that knows nothing of earlier connections."""
+		self._resetConnectionState()
+		self._markPreRequestedAttributesPending()
+
 	def _onReceive(self, message: bytes):
 		if len(message) == 1:
 			command = message[0]
 			if command == protocol.MSG_XON:
+				self._startConnection()
 				self._connected = True
 				self._connectTick = inputTime.getTickCount()
 				self.sendHello()

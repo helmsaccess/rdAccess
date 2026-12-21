@@ -17,7 +17,6 @@ from typing import Any
 import addonHandler
 import queueHandler
 import ui
-import versionInfo
 from baseObject import AutoPropertyObject
 from hwIo.base import IoBase
 from logHandler import log
@@ -47,6 +46,7 @@ __all__ = [
 	"DriverType",
 	"GenericAttribute",
 	"PendingValueStore",
+	"IncompatiblePeerError",
 	"ProtocolError",
 	"RdMessageType",
 	"RemoteProtocolHandler",
@@ -65,10 +65,24 @@ SETTING_ATTRIBUTE_PREFIX = "setting_"
 AttributeT = str
 MAX_LINE_BYTES = 256 * 1024
 MAX_SOFTWARE_LENGTH = 128
+JSON_OBJECT_START = b"{"
 
 
 class ProtocolError(ValueError):
 	"""The peer violated the protocol; the connection must be dropped."""
+
+
+class IncompatiblePeerError(ProtocolError):
+	"""The peer runs another protocol version; the user is told which add-on to update.
+
+	``peerVersion`` and ``peerSoftware`` are None when the peer did not announce
+	them in a form this side understands, for example a peer sending a binary frame.
+	"""
+
+	def __init__(self, reason: str, peerVersion: int | None = None, peerSoftware: str | None = None):
+		super().__init__(reason)
+		self.peerVersion = peerVersion
+		self.peerSoftware = peerSoftware
 
 
 # Handler functions are stored unbound; the first parameter is the RemoteProtocolHandler instance.
@@ -432,9 +446,9 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 	# Stateless, so shared by all handlers.
 	_serializer: RdJSONSerializer = RdJSONSerializer()
 	_peerVerified: bool = False
-	_claimedPeer: tuple[object, str] = ("unknown", "unknown software")
 	_peerSoftwareText: str | None = None
 	_protocolFailed: bool = False
+	_firstByteChecked: bool = False
 
 	def __new__(cls, *args, **kwargs):
 		self = super().__new__(cls, *args, **kwargs)
@@ -460,6 +474,15 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 		self._receiveBuffer = b""
 		self._sendLock = threading.Lock()
 
+	def _resetConnectionState(self):
+		"""Forget everything learned from the previous connection on this channel."""
+		self._receiveBuffer = b""
+		self._peerVerified = False
+		self._peerSoftwareText = None
+		self._protocolFailed = False
+		self._firstByteChecked = False
+		self._attributeValueProcessor.clearCache()
+
 	def terminate(self):
 		try:
 			superTerminate = getattr(super(), "terminate", None)
@@ -479,28 +502,36 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 
 	@staticmethod
 	def _ownSoftware() -> str:
-		return f"rdAccess {addon.version} / NVDA {versionInfo.version_detailed}"[:MAX_SOFTWARE_LENGTH]
+		return f"RD Access Orca Mod {addon.version}"[:MAX_SOFTWARE_LENGTH]
 
 	@abstractmethod
 	def _disconnectOnProtocolError(self):
 		"""Drop this connection the way the concrete handler or driver does on fatal errors."""
 		raise NotImplementedError
 
-	def _failProtocol(self, reason: str):
+	def _failProtocol(self, reason: str, incompatible: IncompatiblePeerError | None = None):
 		if self._protocolFailed:
 			return
 		self._protocolFailed = True
+		self._receiveBuffer = b""
 		# Never log the payload of an invalid message.
 		log.error(f"Protocol error on {self!r}: {reason}")
-		if not self._peerVerified:
-			# A peer that fails before its hello is accepted, such as one framing an earlier
-			# protocol differently, is told apart from a defective one by naming the versions.
-			self._reportIncompatiblePeer(*self._claimedPeer)
+		if incompatible is not None:
+			self._reportIncompatiblePeer(incompatible.peerVersion, incompatible.peerSoftware)
 		self._disconnectOnProtocolError()
 
 	def _onReceive(self, message: bytes):
-		if self._protocolFailed:
+		if self._protocolFailed or not message:
 			return
+		if not self._firstByteChecked:
+			self._firstByteChecked = True
+			if message[:1] != JSON_OBJECT_START:
+				# An earlier protocol starts with a binary frame; do not buffer it.
+				self._failProtocol(
+					"Connection does not start with a JSON message",
+					IncompatiblePeerError("Peer speaks an earlier protocol"),
+				)
+				return
 		lines = (self._receiveBuffer + message).split(RdJSONSerializer.SEP)
 		self._receiveBuffer = lines.pop()
 		if len(self._receiveBuffer) > MAX_LINE_BYTES or any(len(line) > MAX_LINE_BYTES for line in lines):
@@ -512,6 +543,8 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 				return
 			try:
 				self._handleJsonLine(line)
+			except IncompatiblePeerError as e:
+				self._failProtocol(str(e), e)
 			except ProtocolError as e:
 				self._failProtocol(str(e))
 			except Exception:
@@ -524,13 +557,6 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 			raise ProtocolError("Incoming line is not valid JSON") from e
 		if not isinstance(obj, dict):
 			raise ProtocolError("Incoming line is not a JSON object")
-		if not self._peerVerified and obj.get("type") == RdMessageType.PROTOCOL_VERSION.value:
-			version = obj.get("version")
-			software = obj.get("software")
-			self._claimedPeer = (
-				version if type(version) is int else "unknown",
-				software if self._isValidSoftware(software) else "unknown software",
-			)
 		typeValue = obj.pop("type", None)
 		try:
 			messageType = RdMessageType(typeValue)
@@ -562,14 +588,19 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 			raise ProtocolError("Invalid attribute value") from e
 
 	@commandHandler(RdMessageType.PROTOCOL_VERSION)
-	def _command_protocolVersion(self, version: Any, channel: Any, software: Any):
-		ownChannel = CHANNEL_NAMES[self.driverType]
-		softwareValid = self._isValidSoftware(software)
-		if type(version) is int and version == PROTOCOL_VERSION and channel == ownChannel and softwareValid:
-			self._peerSoftwareText = software
-			self._peerVerified = True
-			return
-		raise ProtocolError(f"Incompatible peer: version {self._claimedPeer[0]!r}, channel {channel!r}")
+	def _command_protocolVersion(self, version: Any = None, channel: Any = None, software: Any = None):
+		peerVersion = version if type(version) is int else None
+		peerSoftware = software if self._isValidSoftware(software) else None
+		if peerVersion != PROTOCOL_VERSION:
+			if peerVersion is not None and peerVersion > PROTOCOL_VERSION and peerSoftware is None:
+				raise ProtocolError("Hello of a newer protocol version without valid software")
+			raise IncompatiblePeerError("Peer speaks another protocol version", peerVersion, peerSoftware)
+		if channel != CHANNEL_NAMES[self.driverType]:
+			raise ProtocolError("Hello names another channel")
+		if peerSoftware is None:
+			raise ProtocolError("Hello without valid software")
+		self._peerSoftwareText = peerSoftware
+		self._peerVerified = True
 
 	@staticmethod
 	def _isValidSoftware(software: Any) -> bool:
@@ -577,20 +608,35 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 			isinstance(software, str) and 0 < len(software) <= MAX_SOFTWARE_LENGTH and software.isprintable()
 		)
 
-	def _reportIncompatiblePeer(self, peerVersion: object, peerSoftware: str):
-		# Translators: Reported when the other side of a remote session speaks another protocol version.
-		# {peer} is the peer software, {peerVersion} and {version} are protocol versions,
-		# {own} is the software of this side.
-		message = _(
-			"Remote session rejected: peer {peer} speaks protocol {peerVersion}, "
-			"protocol {version} is expected ({own}).",
-		).format(
-			peer=peerSoftware,
-			peerVersion=peerVersion,
-			version=PROTOCOL_VERSION,
-			own=self._ownSoftware(),
+	def _reportIncompatiblePeer(self, peerVersion: int | None, peerSoftware: str | None):
+		newer = peerVersion is not None and peerVersion > PROTOCOL_VERSION
+		# Translators: Reported when the add-on on the remote computer and the add-on on this computer
+		# cannot work together and the add-on on this computer is the older one.
+		# {peer} is the name and version of the add-on on the remote computer,
+		# {own} is the name and version of the add-on on this computer.
+		updateThisComputer = _(
+			"Remote session refused: {peer} on the remote computer and {own} on this computer "
+			"do not work together. Update the add-on on this computer.",
 		)
-		log.error(message)
+		# Translators: Reported when the add-on on the remote computer and the add-on on this computer
+		# cannot work together and the add-on on the remote computer is the older one.
+		# {peer} is the name and version of the add-on on the remote computer,
+		# {own} is the name and version of the add-on on this computer.
+		updateRemoteComputer = _(
+			"Remote session refused: {peer} on the remote computer and {own} on this computer "
+			"do not work together. Update the add-on on the remote computer.",
+		)
+		# Translators: Name used for the add-on on the remote computer
+		# when it does not announce its name and version.
+		unknownPeer = _("an older add-on")
+		own = self._ownSoftware()
+		peer = peerSoftware if peerSoftware is not None else unknownPeer
+		log.error(
+			f"Incompatible peer: protocol version {peerVersion if peerVersion is not None else 'unknown'} "
+			f"({peerSoftware or 'unknown software'}), expected {PROTOCOL_VERSION} ({own})",
+		)
+		template = updateThisComputer if newer else updateRemoteComputer
+		message = template.format(peer=peer, own=own)
 		queueHandler.queueFunction(queueHandler.eventQueue, ui.message, message)
 
 	def sendHello(self):

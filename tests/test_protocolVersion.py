@@ -55,30 +55,49 @@ class TestHello(ProtocolVersionTestCase):
 		self.assertEqual(self.handler.disconnects, 0)
 		self.assertEqual(self.handler.peerSoftware, "b")
 
-	def test_other_version_disconnects_and_names_both_sides(self):
+	def test_older_peer_version_asks_to_update_the_remote_computer(self):
 		self.handler._onReceive(helloLine(version=2, software="rdAccess 2.0.5-orca.23"))
 		self.assertEqual(self.handler.disconnects, 1)
-		(message,) = self.shownMessages()
-		self.assertIn("rdAccess 2.0.5-orca.23", message)
-		self.assertIn("protocol 2", message)
-		self.assertIn("protocol 3", message)
-		self.assertIn("rdAccess 0.0-test / NVDA 2026.1.0-test", message)
+		self.assertEqual(
+			self.shownMessages(),
+			[
+				"Remote session refused: rdAccess 2.0.5-orca.23 on the remote computer and "
+				"RD Access Orca Mod 0.0-test on this computer do not work together. "
+				"Update the add-on on the remote computer.",
+			],
+		)
 
-	def test_newer_version_is_rejected_too(self):
-		self.handler._onReceive(helloLine(version=4))
+	def test_newer_peer_version_asks_to_update_this_computer(self):
+		self.handler._onReceive(helloLine(version=4, software="Orca Remote 9.0"))
 		self.assertEqual(self.handler.disconnects, 1)
-		self.assertEqual(len(self.shownMessages()), 1)
+		self.assertEqual(
+			self.shownMessages(),
+			[
+				"Remote session refused: Orca Remote 9.0 on the remote computer and "
+				"RD Access Orca Mod 0.0-test on this computer do not work together. "
+				"Update the add-on on this computer.",
+			],
+		)
+
+	def test_log_names_both_versions_and_programs(self):
+		from logHandler import log
+
+		log.records.clear()
+		self.handler._onReceive(helloLine(version=2, software="rdAccess 2.0.5-orca.23"))
+		(line,) = [m for level, m in log.records if level == "error" and "Incompatible peer" in m]
+		for part in ("version 2", "rdAccess 2.0.5-orca.23", "expected 3", "RD Access Orca Mod 0.0-test"):
+			self.assertIn(part, line)
 
 	def test_nothing_is_handled_after_a_rejected_hello(self):
 		self.handler._onReceive(helloLine(version=2) + speakLine(["late"]))
 		self.assertEqual(self.handler.speaks, [])
 
-	def test_channel_mismatch_disconnects(self):
+	def test_channel_mismatch_is_a_plain_protocol_error(self):
 		self.handler._onReceive(helloLine(channel="NVDA-BRAILLE"))
 		self.assertEqual(self.handler.disconnects, 1)
-		self.assertEqual(len(self.shownMessages()), 1)
+		self.assertEqual(self.shownMessages(), [])
 
-	def test_peer_of_an_earlier_protocol_is_named(self):
+	def test_peer_of_an_earlier_protocol_is_reported_as_an_older_add_on(self):
 		# Earlier peers start with a binary frame or send a hello without software.
 		for first in (
 			b"S@\x01\x00x\n",
@@ -90,25 +109,36 @@ class TestHello(ProtocolVersionTestCase):
 				self.addCleanup(handler.terminate)
 				handler._onReceive(first)
 				self.assertEqual(handler.disconnects, 1)
-				(message,) = self.shownMessages()
-				self.assertIn("protocol 3", message)
-				self.assertIn("rdAccess 0.0-test", message)
-		self.assertIn("protocol 2", message)
+				self.assertEqual(
+					self.shownMessages(),
+					[
+						"Remote session refused: an older add-on on the remote computer and "
+						"RD Access Orca Mod 0.0-test on this computer do not work together. "
+						"Update the add-on on the remote computer.",
+					],
+				)
+
+	def test_newer_hello_without_valid_software_is_a_plain_protocol_error(self):
+		self.handler._onReceive(jsonLine("protocol_version", version=4, channel="NVDA-SPEECH"))
+		self.assertEqual(self.handler.disconnects, 1)
+		self.assertEqual(self.shownMessages(), [])
 
 	def test_defect_after_the_hello_is_not_reported_as_version_mismatch(self):
 		self.handler._onReceive(helloLine() + b"{not json\n")
 		self.assertEqual(self.handler.disconnects, 1)
 		self.assertEqual(self.shownMessages(), [])
 
-	def test_invalid_software_disconnects(self):
+	def test_invalid_software_is_a_plain_protocol_error(self):
 		for software in (None, 5, "", "a\x07b", "x" * 129):
 			with self.subTest(software=software):
+				ui.messages.clear()
 				handler = Recorder()
 				self.addCleanup(handler.terminate)
 				handler._onReceive(
 					jsonLine("protocol_version", version=3, channel="NVDA-SPEECH", software=software)
 				)
 				self.assertEqual(handler.disconnects, 1)
+				self.assertEqual(self.shownMessages(), [])
 
 	def test_software_of_128_characters_is_accepted(self):
 		self.handler._onReceive(helloLine(software="x" * 128))
@@ -117,6 +147,7 @@ class TestHello(ProtocolVersionTestCase):
 	def test_hello_without_software_or_channel_is_a_protocol_error(self):
 		self.handler._onReceive(jsonLine("protocol_version", version=3))
 		self.assertEqual(self.handler.disconnects, 1)
+		self.assertEqual(self.shownMessages(), [])
 
 	def test_message_before_hello_is_rejected(self):
 		self.handler._onReceive(speakLine(["too early"]))
@@ -154,7 +185,7 @@ class TestSendHello(unittest.TestCase):
 				"type": "protocol_version",
 				"version": 3,
 				"channel": "NVDA-BRAILLE",
-				"software": "rdAccess 0.0-test / NVDA 2026.1.0-test",
+				"software": "RD Access Orca Mod 0.0-test",
 			},
 		)
 

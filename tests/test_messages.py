@@ -62,7 +62,7 @@ class TestSendWireFormat(unittest.TestCase):
 		self.assertEqual(message["type"], "protocol_version")
 		self.assertEqual(message["version"], 3)
 		self.assertEqual(message["channel"], "NVDA-SPEECH")
-		self.assertEqual(message["software"], "rdAccess 0.0-test / NVDA 2026.1.0-test")
+		self.assertEqual(message["software"], "RD Access Orca Mod 0.0-test")
 		self.assertLessEqual(len(message["software"]), 128)
 
 

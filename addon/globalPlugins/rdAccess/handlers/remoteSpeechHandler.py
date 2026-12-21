@@ -290,23 +290,41 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 
 	@protocol.commandHandler(protocol.RdMessageType.PAUSE_SPEECH)
 	def _command_pause(self, switch: bool):
+		if type(switch) is not bool:
+			raise protocol.ProtocolError("Invalid pause switch")
 		self._queueFunctionOnMainThread(self._pause, switch, _immediate=True)
 
 	def _pause(self, switch: bool):
 		speechAdapter.pauseShared(self, switch)
 
 	@protocol.commandHandler(protocol.RdMessageType.TONE)
-	def _command_beep(self, **kwargs):
-		log.debug(f"Received TONE command: {kwargs}")
+	def _command_beep(self, hz: float, length: int, left: int = 50, right: int = 50):
+		if (
+			type(hz) not in (int, float)
+			or type(length) is not int
+			or type(left) is not int
+			or type(right) is not int
+		):
+			raise protocol.ProtocolError("Invalid tone fields")
 		# Tones are always asynchronous
-		tones.beep(**kwargs)
+		tones.beep(hz, length, left, right)
 
 	@protocol.commandHandler(protocol.RdMessageType.WAVE)
-	def _command_playWaveFile(self, **kwargs):
-		log.debug(f"Received WAVE command: {kwargs}")
+	def _command_playWaveFile(
+		self,
+		fileName: str,
+		asynchronous: bool = True,
+		isSpeechWaveFileCommand: bool = False,
+	):
+		if (
+			not isinstance(fileName, str)
+			or not fileName
+			or type(asynchronous) is not bool
+			or type(isSpeechWaveFileCommand) is not bool
+		):
+			raise protocol.ProtocolError("Invalid wave fields")
 		# Ensure the wave plays asynchronous.
-		kwargs["asynchronous"] = True
-		nvwave.playWaveFile(**kwargs)
+		nvwave.playWaveFile(fileName, asynchronous=True, isSpeechWaveFileCommand=isSpeechWaveFileCommand)
 
 	def _handleDriverChanged(self, synth: synthDriverHandler.SynthDriver):
 		# Permission changes also refresh these attributes on the same driver.
