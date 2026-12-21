@@ -44,8 +44,9 @@ class OrcaTextSequenceTests(unittest.TestCase):
 			"log": SimpleNamespace(warning=self.warnings.append),
 			"languageHandler": SimpleNamespace(
 				normalizeLanguage=lambda lang: {"en-us": "en_US", "de-de": "de_DE", "x-western": None}.get(
-					lang, lang
-				)
+					lang,
+					lang,
+				),
 			),
 			"keyLabels": SimpleNamespace(localizedKeyLabels={"control": "Steuerung", "delete": "Entfernen"}),
 			"orcaText": SimpleNamespace(keyParts=lambda value: tuple(value.split("_"))),
@@ -53,7 +54,8 @@ class OrcaTextSequenceTests(unittest.TestCase):
 			"LangChangeCommand": Language,
 			"CharacterModeCommand": CharacterMode,
 			"characterProcessing": SimpleNamespace(
-				SymbolLevel=SimpleNamespace(ALL=300, NONE=0), processSpeechSymbol=lambda _language, text: text
+				SymbolLevel=SimpleNamespace(ALL=300, NONE=0),
+				processSpeechSymbol=lambda _language, text: text,
 			),
 			"configuration": SimpleNamespace(getIncomingSpeechPitchChange=lambda **_kwargs: 0),
 			"speech": SimpleNamespace(
@@ -71,7 +73,7 @@ class OrcaTextSequenceTests(unittest.TestCase):
 		self.speechApi = namespace["speech"]
 		self.symbols = namespace["characterProcessing"]
 		self.speak = lambda remote, *args, **kwargs: self.output.append(
-			namespace["_prepareSpeechSequence"](remote, *args, **kwargs)
+			namespace["_prepareSpeechSequence"](remote, *args, **kwargs),
 		)
 		utterances = SimpleNamespace(active=None, bind=lambda cb: cb)
 
@@ -82,7 +84,7 @@ class OrcaTextSequenceTests(unittest.TestCase):
 		utterances.begin = begin
 		self.remote = SimpleNamespace(_utterances=utterances, _sendIndex=object())
 
-	def test_windows_sequence_unchanged_without_opt_in(self):
+	def test_sequence_unchanged_without_punctuation_or_kind(self):
 		sequence = ["already processed", object()]
 		self.speak(self.remote, sequence, 7)
 		self.assertIs(sequence, self.output[0])
@@ -124,7 +126,8 @@ class OrcaTextSequenceTests(unittest.TestCase):
 
 	def test_character_symbol_name_is_spoken_outside_character_mode(self):
 		self.symbols.processSpeechSymbol = lambda _language, text: {" ": "Leerzeichen", ";": "Semikolon"}.get(
-			text, text
+			text,
+			text,
 		)
 		for symbol, expected in ((" ", "Leerzeichen"), (";", "Semikolon")):
 			with self.subTest(symbol=symbol):
@@ -190,6 +193,7 @@ class OrcaTextSequenceTests(unittest.TestCase):
 
 class OrcaCommandValidationTests(unittest.TestCase):
 	def test_invalid_key_never_enters_main_thread_queue(self):
+		from lib import protocol
 		from lib.protocol import orcaText
 
 		path = (
@@ -205,24 +209,36 @@ class OrcaCommandValidationTests(unittest.TestCase):
 		namespace = {
 			"SpeechSequence": list,
 			"orcaText": orcaText,
-			"protocol": SimpleNamespace(
-				utterances=SimpleNamespace(SpeechUtterances=SimpleNamespace(validate=lambda _value: None))
-			),
+			"protocol": protocol,
 		}
 		exec(compile(ast.Module(body=[method], type_ignores=[]), str(path), "exec"), namespace)  # noqa: S102
 		queued = []
 		remote = SimpleNamespace(
-			_speak=object(), _queueFunctionOnMainThread=lambda *args, **_kwargs: queued.append(args)
+			_speak=object(),
+			_queueFunctionOnMainThread=lambda *args, **_kwargs: queued.append(args),
 		)
 		command = namespace[method.name]
 		for value in ("", "a\n", "x" * 129):
-			with self.subTest(value=value), self.assertRaises(ValueError):
-				command(remote, [value], 12, orcaKey=True)
+			with self.subTest(value=value), self.assertRaises(protocol.ProtocolError):
+				command(remote, [value], 12, kind="key")
 		self.assertEqual([], queued)
-		command(remote, ["control_delete"], 13, orcaKey=True)
+		command(remote, ["control_delete"], 13, kind="key")
 		self.assertEqual(1, len(queued))
-		# Ordinary Windows speech is not constrained by the SSIP key label limit.
+		# Ordinary text is not constrained by the SSIP key label limit.
 		command(remote, ["x" * 200], 14)
+		self.assertEqual(2, len(queued))
+		for fields in (
+			{"kind": "other"},
+			{"voice": "a", "voiceDefault": True},
+			{"punctuation": "lots"},
+			{"voiceDefault": 1},
+		):
+			with self.subTest(fields=fields), self.assertRaises(protocol.ProtocolError):
+				command(remote, ["x"], 15, **fields)
+		with self.assertRaises(protocol.ProtocolError):
+			command(remote, ["x"], 0)
+		with self.assertRaises(protocol.ProtocolError):
+			command(remote, ["x"], True)
 		self.assertEqual(2, len(queued))
 
 

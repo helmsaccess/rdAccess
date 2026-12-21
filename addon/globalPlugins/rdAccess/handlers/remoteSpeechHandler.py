@@ -43,7 +43,6 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 	def __init__(self, ioThread: IoThread, pipeName: str):
 		self._orcaSerial = next(_connectionSerials)
 		self._orcaVoices = orcaVoice.VoiceSelection()
-		self._lastSpeechDriver: synthDriverHandler.SynthDriver | None = None
 		log.debug("ORCA_REMOTE init %s", self._orcaSerial)
 		self._sessionReady = False
 		self._speechTerminated = False
@@ -72,9 +71,8 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 		log.debug("ORCA_REMOTE ready callback %s terminated=%s", self._orcaSerial, self._speechTerminated)
 		if self._speechTerminated:
 			return
-		# Readiness is queried by the optional Linux peer on the I/O thread.
-		# No unsolicited attribute is sent to ordinary Windows servers, and a
-		# late false response cannot race a main-thread true notification.
+		# The server queries readiness on the I/O thread. Nothing is sent unsolicited,
+		# so a late false response cannot race a main-thread true notification.
 		self._sessionReady = True
 
 	@protocol.attributeSender("speechSessionReady")
@@ -96,11 +94,6 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 		synth = synthDriverHandler.getSynth()
 		assert synth is not None
 		return synth
-
-	@protocol.attributeSender("speechUtteranceIds")
-	def _outgoing_speechUtteranceIds(self) -> bool:
-		"""Optional correlation for non-NVDA servers; ordinary peers remain unchanged."""
-		return True
 
 	@protocol.attributeSender(protocol.SpeechAttribute.SUPPORTED_COMMANDS)
 	def _outgoing_supportedCommands(self, commands=None):
@@ -131,67 +124,50 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 			languages = {synth.language}
 		return protocol.speech.encodeAvailableLanguages(languages)
 
-	@protocol.attributeSender("orcaVoiceDefaults")
-	def _outgoing_orcaVoiceDefaults(self) -> bool:
-		return True
-
-	@protocol.attributeSender("orcaVoiceSelection")
-	def _outgoing_orcaVoiceSelection(self) -> bool:
-		return True
-
-	@protocol.attributeSender("orcaCharacterProcessing")
-	def _outgoing_orcaCharacterProcessing(self) -> bool:
-		return True
-
-	@protocol.attributeSender("orcaKeyProcessing")
-	def _outgoing_orcaKeyProcessing(self) -> bool:
-		return True
-
-	@protocol.attributeSender("orcaTextProcessing")
-	def _outgoing_orcaTextProcessing(self) -> bool:
-		return True
-
 	@protocol.commandHandler(protocol.RdMessageType.SPEAK)
 	def _command_speak(
 		self,
 		sequence: SpeechSequence,
-		utterance: int | None = None,
-		orcaPunctuation: object = None,
-		orcaKey: bool = False,
-		orcaCharacter: bool = False,
-		orcaVoice: str | None = None,
-		orcaVoiceDefault: bool = False,
+		utterance: int,
+		punctuation: object = None,
+		kind: str | None = None,
+		voice: str | None = None,
+		voiceDefault: bool = False,
 	):
-		if type(orcaVoiceDefault) is not bool or (orcaVoiceDefault and orcaVoice is not None):
-			raise ValueError("Invalid Orca default voice flag")
-		if orcaVoice is not None and (not isinstance(orcaVoice, str) or not 0 < len(orcaVoice) <= 512):
-			raise ValueError("Invalid Orca voice identifier")
-		if type(orcaCharacter) is not bool or (orcaCharacter and orcaKey):
-			raise ValueError("Invalid Orca character flag")
-		if type(orcaKey) is not bool:
-			raise ValueError("Invalid Orca key flag")
-		protocol.utterances.SpeechUtterances.validate(utterance)
-		if orcaKey:
-			# Reject malformed labels on the protocol thread, before scheduling speech.
-			for item in sequence:
-				if isinstance(item, str):
-					orcaText.keyParts(item)
+		if type(voiceDefault) is not bool or (voiceDefault and voice is not None):
+			raise protocol.ProtocolError("Invalid default voice flag")
+		if voice is not None and (not isinstance(voice, str) or not 0 < len(voice) <= 512):
+			raise protocol.ProtocolError("Invalid voice identifier")
+		if kind not in (None, "key", "character"):
+			raise protocol.ProtocolError("Invalid speech kind")
+		if type(utterance) is not int:
+			raise protocol.ProtocolError("Invalid speech utterance identifier")
+		try:
+			protocol.utterances.SpeechUtterances.validate(utterance)
+			punctuationLevel = orcaText.punctuation(punctuation)
+			if kind == "key":
+				# Reject malformed labels on the protocol thread, before scheduling speech.
+				for item in sequence:
+					if isinstance(item, str):
+						orcaText.keyParts(item)
+		except ValueError as e:
+			raise protocol.ProtocolError("Invalid speech field") from e
 		self._queueFunctionOnMainThread(
 			self._speak,
 			sequence,
 			utterance,
-			orcaText.punctuation(orcaPunctuation),
-			orcaKey,
-			orcaCharacter,
-			orcaVoice,
-			orcaVoiceDefault,
+			punctuationLevel,
+			kind == "key",
+			kind == "character",
+			voice,
+			voiceDefault,
 			_immediate=True,
 		)
 
 	def _speak(
 		self,
 		sequence: SpeechSequence,
-		utterance: int | None = None,
+		utterance: int,
 		punctuation: str | None = None,
 		key: bool = False,
 		character: bool = False,
@@ -225,7 +201,7 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 	def _prepareSpeechSequence(
 		self,
 		sequence: SpeechSequence,
-		utterance: int | None = None,
+		utterance: int,
 		punctuation: str | None = None,
 		key: bool = False,
 		character: bool = False,
@@ -296,29 +272,31 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 			log.warning("Orca voice selection failed")
 			return False
 
-	def _sendIndex(self, index: int, utterance: int | None = None):
+	def _sendIndex(self, index: int, utterance: int):
 		if index == 0:
 			self._utterances.finish(utterance)
 		if self._speechTerminated:
 			return
 		try:
-			if utterance is None:
-				self.sendMessage(protocol.RdMessageType.INDEX, index=index)
-			else:
-				self.sendMessage(protocol.RdMessageType.INDEX, index=index, utterance=utterance)
+			self.sendMessage(protocol.RdMessageType.INDEX, index=index, utterance=utterance)
 		except OSError:
 			log.warning("Error sending index", exc_info=True)
 
 	@protocol.commandHandler(protocol.RdMessageType.CANCEL)
 	def _command_cancel(self, utterance: int | None = None):
-		protocol.utterances.SpeechUtterances.validate(utterance)
+		if utterance is not None and type(utterance) is not int:
+			raise protocol.ProtocolError("Invalid speech utterance identifier")
+		try:
+			protocol.utterances.SpeechUtterances.validate(utterance)
+		except ValueError as e:
+			raise protocol.ProtocolError("Invalid speech utterance identifier") from e
 		self._queueFunctionOnMainThread(self._cancel, utterance, _immediate=True)
 
 	def _cancel(self, utterance: int | None = None):
-		if not speechAdapter.cancelShared(self, utterance):
+		if not speechAdapter.cancelShared(self, utterance) and utterance is not None:
 			# A late cancel still needs an acknowledgment, but cannot cancel another
 			# connection or native speech merely because its own request has ended.
-			self._sendIndex(0, utterance=utterance)
+			self._sendIndex(0, utterance)
 
 	@protocol.commandHandler(protocol.RdMessageType.PAUSE_SPEECH)
 	def _command_pause(self, switch: bool):
@@ -343,9 +321,6 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 	def _handleDriverChanged(self, synth: synthDriverHandler.SynthDriver):
 		# Permission changes also refresh these attributes on the same driver.
 		# They do not stop speech and must not finish its correlated request.
-		if self._lastSpeechDriver is None:
-			self._sendIndex(0)
-		self._lastSpeechDriver = synth
 		# Active-request completion on synthesizer replacement belongs to the
 		# shared adapter, which rejects pending work too, exactly once.
 		super()._handleDriverChanged(synth)

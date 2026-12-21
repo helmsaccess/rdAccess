@@ -36,14 +36,13 @@ class SpeechDriverChangeTests(unittest.TestCase):
 					SUPPORTED_COMMANDS="commands",
 					LANGUAGE="language",
 					AVAILABLE_LANGUAGES="languages",
-				)
+				),
 			),
 		}
 		tree = ast.fix_missing_locations(ast.Module(body=[stub], type_ignores=[]))
 		exec(compile(tree, str(path), "exec"), namespace)  # noqa: S102
 		self.handler = namespace["Handler"]()
 		self.driver = SimpleNamespace(supportedCommands=set(), language="de")
-		self.handler._lastSpeechDriver = self.driver
 		self.handler._utterances = SimpleNamespace(active=42)
 		self.completions = []
 		self.attributes = []
@@ -61,9 +60,3 @@ class SpeechDriverChangeTests(unittest.TestCase):
 		self.handler._handleDriverChanged(new)
 		self.handler._handleDriverChanged(new)
 		self.assertEqual([], self.completions)
-
-	def test_initial_driver_keeps_connection_completion(self):
-		self.handler._lastSpeechDriver = None
-		self.handler._utterances.active = None
-		self.handler._handleDriverChanged(self.driver)
-		self.assertEqual([(0, None)], self.completions)

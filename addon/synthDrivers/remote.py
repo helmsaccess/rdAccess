@@ -3,6 +3,7 @@
 # License: GNU General Public License version 2.0 or later
 
 import os.path
+import threading
 import typing
 from collections import OrderedDict
 
@@ -61,7 +62,12 @@ class remoteSynthDriver(driver.RemoteDriver, synthDriverHandler.SynthDriver):
 		)
 		return dct
 
+	_MAX_UTTERANCE = 2147483646
+
 	def __init__(self, port="auto"):
+		self._utteranceLock = threading.Lock()
+		self._lastUtterance = 0
+		self._outstandingUtterances: set[int] = set()
 		super().__init__(port)
 		nvwave.decide_playWaveFile.register(self.handle_decidePlayWaveFile)
 		tones.decide_beep.register(self.handle_decideBeep)
@@ -97,14 +103,25 @@ class remoteSynthDriver(driver.RemoteDriver, synthDriverHandler.SynthDriver):
 	def _handleRemoteDisconnect(self):
 		self.synthRemoteDisconnected.notify(synth=self)
 
+	def _beginUtterance(self) -> int:
+		with self._utteranceLock:
+			self._lastUtterance = self._lastUtterance % self._MAX_UTTERANCE + 1
+			self._outstandingUtterances.add(self._lastUtterance)
+			return self._lastUtterance
+
 	def speak(self, speechSequence):
+		utterance = self._beginUtterance()
 		try:
-			self.sendMessage(protocol.RdMessageType.SPEAK, sequence=speechSequence)
+			self.sendMessage(protocol.RdMessageType.SPEAK, sequence=speechSequence, utterance=utterance)
 		except OSError:
+			with self._utteranceLock:
+				self._outstandingUtterances.discard(utterance)
 			log.error("Error speaking", exc_info=True)
 			self._handleRemoteDisconnect()
 
 	def cancel(self):
+		with self._utteranceLock:
+			self._outstandingUtterances.clear()
 		try:
 			self.sendMessage(protocol.RdMessageType.CANCEL)
 		except OSError:
@@ -144,7 +161,15 @@ class remoteSynthDriver(driver.RemoteDriver, synthDriverHandler.SynthDriver):
 		return self._getRemoteAttributeValueWithFallback(protocol.SpeechAttribute.AVAILABLE_LANGUAGES)
 
 	@protocol.commandHandler(protocol.RdMessageType.INDEX)
-	def _command_indexReached(self, index: int):
+	def _command_indexReached(self, index: int, utterance: int):
+		if type(index) is not int or type(utterance) is not int or index < 0:
+			raise protocol.ProtocolError("Invalid index message")
+		with self._utteranceLock:
+			if utterance not in self._outstandingUtterances:
+				# Left over from a cancelled or finished utterance.
+				return
+			if index == 0:
+				self._outstandingUtterances.discard(utterance)
 		if index:
 			synthDriverHandler.synthIndexReached.notify(synth=self, index=index)
 		else:
