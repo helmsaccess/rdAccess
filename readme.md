@@ -9,7 +9,7 @@ It builds on further work that deserves credit as well:
 
 * [RD Pipe][rdpipe], also written by Leonard de Ruijter, provides the virtual channel in the remote desktop client.
 * The add-on structure and build system come from the [NVDA add-on template][template] of the NVDA add-on community, maintained by NV Access.
-* Protocol version 2 follows the message format of NVDA's Remote Access feature, which grew out of the [NVDA Remote][nvdaremote] add-on by Tyler Spivey and Christopher Toth.
+* Protocol version 3 follows the message format of NVDA's Remote Access feature, which grew out of the [NVDA Remote][nvdaremote] add-on by Tyler Spivey and Christopher Toth.
 
 This fork is maintained by Emanuel Helms (<emanuel@helmsaccess.de>).
 It is not affiliated with or endorsed by the original author.
@@ -28,8 +28,8 @@ This fork adds a second kind of server: a Linux desktop running the Orca screen 
 On the Linux side, the [Orca Remote][orcaremote] extension sends Orca's speech and braille over the same virtual channel.
 On Windows, NVDA with this add-on speaks it with your local synthesizer and shows it on your local braille display.
 
-The extensions are optional protocol capabilities.
-A server only uses them after asking for them, so connections to ordinary NVDA servers behave as with RDAccess.
+Both add-ons speak protocol version 3, which is specified in `docs/protokoll.md` of the Orca Remote project.
+The client and the server check the exact version when a connection starts, so both sides must be installed in matching versions.
 
 Speech from Orca:
 
@@ -45,7 +45,7 @@ Braille from Orca:
 
 * Orca sends ready-made braille cells; NVDA displays them unchanged.
 * Panning, line navigation, cursor routing, braille dots and basic editing keys from your display are sent to Orca as named actions.
-* The display size is sent as one value, so Orca never formats for a size that does not exist.
+* The display size is sent as one value (`displayDimensions`), so Orca never formats for a size that does not exist.
 * When you leave the remote session and come back, the last braille content is restored without waiting for Orca.
 
 Robustness:
@@ -199,7 +199,7 @@ The unit tests need an NVDA source tree next to this repository (`../nvda/source
 uv run python -m unittest discover -s tests -t .
 ```
 
-The protocol extensions for Linux servers are described in [docs/linux-interoperability.md](docs/linux-interoperability.md).
+The behavior of this add-on for Linux servers is described in [docs/linux-interoperability.md](docs/linux-interoperability.md).
 
 ## External Components
 
