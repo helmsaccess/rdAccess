@@ -1,3 +1,4 @@
+* Remote speech and braille come back when the remote desktop client connects to a disconnected session again.
 * RD Access Orca Mod: speech and braille between NVDA and the Orca screen reader on Linux through Orca Remote, in both directions.
 * Own add-on identifier `rdAccessOrcaMod`; RDAccess settings are kept.
 * Remote speech from Orca starts without waiting for the dispatch timer.
