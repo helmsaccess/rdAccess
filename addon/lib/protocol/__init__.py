@@ -432,6 +432,7 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 	# Stateless, so shared by all handlers.
 	_serializer: RdJSONSerializer = RdJSONSerializer()
 	_peerVerified: bool = False
+	_claimedPeer: tuple[object, str] = ("unknown", "unknown software")
 	_peerSoftwareText: str | None = None
 	_protocolFailed: bool = False
 
@@ -491,6 +492,10 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 		self._protocolFailed = True
 		# Never log the payload of an invalid message.
 		log.error(f"Protocol error on {self!r}: {reason}")
+		if not self._peerVerified:
+			# A peer that fails before its hello is accepted, such as one framing an earlier
+			# protocol differently, is told apart from a defective one by naming the versions.
+			self._reportIncompatiblePeer(*self._claimedPeer)
 		self._disconnectOnProtocolError()
 
 	def _onReceive(self, message: bytes):
@@ -519,6 +524,13 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 			raise ProtocolError("Incoming line is not valid JSON") from e
 		if not isinstance(obj, dict):
 			raise ProtocolError("Incoming line is not a JSON object")
+		if not self._peerVerified and obj.get("type") == RdMessageType.PROTOCOL_VERSION.value:
+			version = obj.get("version")
+			software = obj.get("software")
+			self._claimedPeer = (
+				version if type(version) is int else "unknown",
+				software if self._isValidSoftware(software) else "unknown software",
+			)
 		typeValue = obj.pop("type", None)
 		try:
 			messageType = RdMessageType(typeValue)
@@ -552,15 +564,18 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 	@commandHandler(RdMessageType.PROTOCOL_VERSION)
 	def _command_protocolVersion(self, version: Any, channel: Any, software: Any):
 		ownChannel = CHANNEL_NAMES[self.driverType]
-		softwareValid = isinstance(software, str) and len(software) <= MAX_SOFTWARE_LENGTH
+		softwareValid = self._isValidSoftware(software)
 		if type(version) is int and version == PROTOCOL_VERSION and channel == ownChannel and softwareValid:
 			self._peerSoftwareText = software
 			self._peerVerified = True
 			return
-		peerSoftware = software[:MAX_SOFTWARE_LENGTH] if isinstance(software, str) else "unknown software"
-		peerVersion = version if type(version) is int else "unknown"
-		self._reportIncompatiblePeer(peerVersion, peerSoftware)
-		raise ProtocolError(f"Incompatible peer: version {peerVersion!r}, channel {channel!r}")
+		raise ProtocolError(f"Incompatible peer: version {self._claimedPeer[0]!r}, channel {channel!r}")
+
+	@staticmethod
+	def _isValidSoftware(software: Any) -> bool:
+		return (
+			isinstance(software, str) and 0 < len(software) <= MAX_SOFTWARE_LENGTH and software.isprintable()
+		)
 
 	def _reportIncompatiblePeer(self, peerVersion: object, peerSoftware: str):
 		# Translators: Reported when the other side of a remote session speaks another protocol version.

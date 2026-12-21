@@ -78,8 +78,30 @@ class TestHello(ProtocolVersionTestCase):
 		self.assertEqual(self.handler.disconnects, 1)
 		self.assertEqual(len(self.shownMessages()), 1)
 
+	def test_peer_of_an_earlier_protocol_is_named(self):
+		# Earlier peers start with a binary frame or send a hello without software.
+		for first in (
+			b"S@\x01\x00x\n",
+			jsonLine("protocol_version", version=2, channel="NVDA-SPEECH"),
+		):
+			with self.subTest(first=first[:20]):
+				ui.messages.clear()
+				handler = Recorder()
+				self.addCleanup(handler.terminate)
+				handler._onReceive(first)
+				self.assertEqual(handler.disconnects, 1)
+				(message,) = self.shownMessages()
+				self.assertIn("protocol 3", message)
+				self.assertIn("rdAccess 0.0-test", message)
+		self.assertIn("protocol 2", message)
+
+	def test_defect_after_the_hello_is_not_reported_as_version_mismatch(self):
+		self.handler._onReceive(helloLine() + b"{not json\n")
+		self.assertEqual(self.handler.disconnects, 1)
+		self.assertEqual(self.shownMessages(), [])
+
 	def test_invalid_software_disconnects(self):
-		for software in (None, 5, "x" * 129):
+		for software in (None, 5, "", "a\x07b", "x" * 129):
 			with self.subTest(software=software):
 				handler = Recorder()
 				self.addCleanup(handler.terminate)
