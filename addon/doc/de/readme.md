@@ -77,6 +77,18 @@ Für Orca auf einem Linux-Computer, der sich mit Windows verbindet, dort Orca Re
 1. Die Remotesitzung sollte automatisch mit der Stimme des Computers sprechen, von dem aus Sie sich verbinden. Falls nicht, im NVDA der Remotesitzung im Dialog zur Synthesizerauswahl den Remote-Synthesizer wählen.
 1. Für Braille im Dialog zur Braillezeilenauswahl die automatische Erkennung aktivieren.
 
+## Wenn sich Orca unter Linux mit diesem Computer verbindet
+
+Orca baut die Verbindung selbst auf; der Microsoft-Remotedesktop-Client ist nicht beteiligt.
+
+1. Orca+Strg+R öffnet Orcas Liste der Remoteverbindungen; dort den Computer einmal hinzufügen und Verbinden wählen.
+1. Orca sagt den Namen der Sitzung und die Taste, die sie verlässt. NVDA in der Sitzung spricht und zeigt Braille über Orca.
+1. Tasten gehen an NVDA in der Sitzung. Strg+Alt+Pos1 verlässt die Sitzung, Strg+Alt+Eingabe schaltet das Vollbild um, Umschalt+Strg+Alt+S sagt den Zustand der Sitzung an.
+   Die rechte Strg-Taste allein gibt die Tastatur frei; danach wechselt Alt+Tab die Fenster auf dem Linux-Computer.
+
+Im NVDA der Sitzung die Braillezeile auf automatische Erkennung stellen, damit Orcas Braillezeile verwendet wird.
+Bricht die Verbindung ab und verbindet sich Orca erneut mit der Sitzung, findet NVDA Remote-Sprache und -Braille selbst wieder.
+
 ## Einstellungen
 
 Die Einstellungen stehen in NVDAs Einstellungsdialog unter der Kategorie „Zugänglichkeit von Remote-Desktop“:
@@ -94,7 +106,8 @@ Die Einstellungen stehen in NVDAs Einstellungsdialog unter der Kategorie „Zug�
 
 ## Kompatibilität
 
-* Die Erweiterung auf diesem Computer und die Gegenstelle auf dem Remotecomputer, NVDA mit diesem Add-on oder Orca mit Orca Remote, müssen in zueinander passenden aktuellen Versionen installiert sein. RDAccess und frühere Versionen dieses Add-ons sind nicht kompatibel.
+* Die Erweiterung auf diesem Computer und die Gegenstelle auf dem Remotecomputer, NVDA mit diesem Add-on oder Orca mit Orca Remote, müssen in zueinander passenden aktuellen Versionen installiert sein: Diese Version arbeitet mit Orca Remote 0.4.0. Beide Seiten zusammen aktualisieren. RDAccess und frühere Versionen dieses Add-ons sind nicht kompatibel.
+* Eine abgelehnte Gegenstelle wird einmal gemeldet, dieselbe Ablehnung frühestens nach fünf Minuten erneut. Als Remotecomputer versucht NVDA einen abgelehnten Kanal so lange nicht erneut, außer ein Client verbindet sich wieder mit der Sitzung.
 * Die Linux-Erweiterungen sind mit Orca 51.1, Speech Dispatcher 0.12.1 und xrdp 0.10.6.1 unter openSUSE Tumbleweed geprüft, über den Windows-Remotedesktop-Client (mstsc) mit NVDA 2026.3.
 
 ## Externe Komponenten

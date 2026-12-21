@@ -33,7 +33,7 @@ addon_info = AddonInfo(
 		"in either direction. Both add-ons must be at matching current versions.",
 	),
 	# version
-	addon_version="2.0.5-orca.26",
+	addon_version="2.0.5-orca.27",
 	# Brief changelog for this version
 	# Translators: what's new content for the add-on version to be shown in the add-on store
 	addon_changelog=_(""),

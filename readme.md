@@ -81,6 +81,18 @@ For Orca on a Linux computer that connects to Windows, install Orca Remote and i
    If not, in the NVDA instance in the remote session, select the remote speech synthesizer from NVDA's synthesizer selection dialog.
 1. To use braille, enable automatic braille display detection using the braille display selection dialog.
 
+## When Orca on Linux connects to this computer
+
+Orca starts the connection itself; the Microsoft Remote Desktop client is not involved.
+
+1. Orca+Control+R opens Orca's list of remote connections; add the computer there once and choose Connect.
+1. Orca says the name of the session and the key that leaves it. NVDA in the session speaks and shows braille through Orca.
+1. Keys go to NVDA in the session. Control+Alt+Home leaves the session, Control+Alt+Enter toggles full screen, Shift+Control+Alt+S reports the state of the session.
+   Pressing the right Control key alone releases the keyboard, after which Alt+Tab switches windows on the Linux computer.
+
+In the NVDA of the session, set the braille display to automatic detection so that Orca's braille display is used.
+If the connection breaks and Orca connects to the session again, NVDA finds remote speech and braille again by itself.
+
 ## Configuration
 
 After installation, the add-on can be configured using NVDA's settings dialog, accessible from the NVDA Menu by choosing Preferences > Settings...
@@ -201,8 +213,10 @@ Explicitly allowing the RdPipe channel has not been tested; disabling the allow 
 
 ## Compatibility
 
-* The add-on on this computer and the counterpart on the remote computer, NVDA with this add-on or Orca with Orca Remote, must be at matching current versions.
-  RDAccess releases and earlier versions of this add-on are not compatible.
+* The add-on on this computer and the counterpart on the remote computer, NVDA with this add-on or Orca with Orca Remote, must be at matching current versions: this release works with Orca Remote 0.4.0.
+  Update both sides together. RDAccess releases and earlier versions of this add-on are not compatible.
+* A refused remote side is announced once; the same refusal is announced again after five minutes at the earliest.
+  As the remote computer, NVDA does not try a refused channel again during that time unless a client connects to the session again.
 * The Linux extensions are tested with Orca 51.1, Speech Dispatcher 0.12.1 and xrdp 0.10.6.1 on openSUSE Tumbleweed, using the Windows Remote Desktop client (mstsc) with NVDA 2026.3.
 
 ## Building
