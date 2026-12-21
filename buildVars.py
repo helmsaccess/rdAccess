@@ -27,9 +27,10 @@ addon_info = AddonInfo(
 	# Translators: Long description to be shown for this add-on on add-on information from add-on store
 	addon_description=_(
 		"Fork of RDAccess by Leonard de Ruijter. "
-		"Allows using speech and braille with Microsoft Remote Desktop, "
-		"Citrix Workspace, Parallels RAS and VMware Horizon, "
-		"and with the Orca screen reader on Linux servers through Orca Remote",
+		"Lets NVDA speak and show braille in remote sessions with Microsoft Remote Desktop, "
+		"Citrix Workspace, Parallels RAS and VMware Horizon. "
+		"The other computer runs NVDA with this add-on or Orca with the Orca Remote extension, "
+		"in either direction. Both add-ons must be at matching current versions.",
 	),
 	# version
 	addon_version="2.0.5-orca.24",

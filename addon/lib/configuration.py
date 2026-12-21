@@ -25,8 +25,10 @@ class OperatingMode(DisplayStringIntFlag):
 	@property
 	def _displayStringLabels(self):
 		return {
-			OperatingMode.SERVER: _("Incoming connections (Remote Desktop Server)"),
-			OperatingMode.CLIENT: _("Outgoing connections (Remote Desktop Client)"),
+			# Translators: A choice in the settings panel: another computer connects to this computer.
+			OperatingMode.SERVER: _("Incoming remote sessions (this computer is the remote computer)"),
+			# Translators: A choice in the settings panel: this computer connects to another computer.
+			OperatingMode.CLIENT: _("Outgoing remote sessions (this computer connects to a remote computer)"),
 		}
 
 
@@ -46,15 +48,15 @@ class ConnectionNotifications(DisplayStringIntEnum):
 	@property
 	def _displayStringLabels(self):
 		return {
-			# Translators: A choice in a combo box in RDAccess settings for connection notifications.
+			# Translators: A choice in a combo box in the settings panel for connection notifications.
 			ConnectionNotifications.OFF: pgettext("connection notifications", "Off"),
-			# Translators: A choice in a combo box in RDAccess settings for connection notifications.
+			# Translators: A choice in a combo box in the settings panel for connection notifications.
 			ConnectionNotifications.MESSAGES: pgettext("connection notifications", "Messages"),
-			# Translators: A choice in a combo box in RDAccess settings for connection notifications.
+			# Translators: A choice in a combo box in the settings panel for connection notifications.
 			ConnectionNotifications.SOUNDS: pgettext("connection notifications", "Sounds"),
 			ConnectionNotifications.MESSAGES_AND_SOUNDS: pgettext(
 				"connection notifications",
-				# Translators: A choice in a combo box in RDAccess settings for connection notifications.
+				# Translators: A choice in a combo box in the settings panel for connection notifications.
 				"Both Messages and sounds",
 			),
 		}

@@ -17,12 +17,13 @@ else:
 
 
 class RdPipeLogViewer(logViewer.LogViewer):
-	"""The RDAccess log viewer GUI."""
+	"""Viewer for the log of the component that connects NVDA to the remote desktop client."""
 
 	def __init__(self, parent):
 		super().__init__(parent)
-		# Translators: The title of the RdPipe Log Viewer
-		self.SetTitle(_("RdPipe Log Viewer"))
+		# Translators: The title of the window showing the log of the component
+		# that connects NVDA to the remote desktop client.
+		self.SetTitle(_("Connection component log"))
 
 	def refresh(self, evt=None):  # noqa: ARG002
 		# Ignore if log is not initialized

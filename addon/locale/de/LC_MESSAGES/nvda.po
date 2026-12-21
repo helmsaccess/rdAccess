@@ -1,6 +1,6 @@
 #. Brief changelog for this version
 #. Translators: what's new content for the add-on version to be shown in the add-on store
-#: buildVars.py:36
+#: buildVars.py:39
 msgid ""
 msgstr ""
 "Project-Id-Version: nvdaaddons\n"
@@ -21,190 +21,248 @@ msgstr ""
 "X-Crowdin-File-ID: 288\n"
 
 #. Translators: Name for a remote braille display.
-#: addon\brailleDisplayDrivers\remote.py:24
+#: addon/brailleDisplayDrivers/remote.py:26
 msgid "Remote Braille"
 msgstr "Unterstützung der Braillezeile via Remote"
 
 #. Translators: Title of the diagnostics report dialog.
-#: addon\globalPlugins\rdAccess\diagnostics.py:127
-msgid "RDAccess Diagnostics"
-msgstr "RDAccess-Diagnostik"
+#: addon/globalPlugins/rdAccess/diagnostics.py:129
+msgid "Remote session diagnostics"
+msgstr "Diagnose der Fernsitzungen"
 
-#. Translators: The title of the RdPipe Log Viewer
-#: addon\globalPlugins\rdAccess\rdPipeLogViewer.py:23
-msgid "RdPipe Log Viewer"
-msgstr ""
+#. Translators: The title of the window showing the log of the component
+#. that connects NVDA to the remote desktop client.
+#: addon/globalPlugins/rdAccess/rdPipeLogViewer.py:26
+msgid "Connection component log"
+msgstr "Protokoll der Verbindungskomponente"
 
 #. Translators: The label for the NVDA Remote Desktop settings panel.
-#. Add-on summary/title, usually the user visible name of the add-on
-#. Translators: Summary/title for this add-on
-#. to be shown on installation and add-on information found in add-on store
-#: addon\globalPlugins\rdAccess\settingsPanel.py:31 buildVars.py:25
+#: addon/globalPlugins/rdAccess/settingsPanel.py:33
 msgid "Remote Desktop Accessibility"
 msgstr "Zugänglichkeit von Remote-Desktop"
 
 #. NVDA's BoxSizerHelper types its parent as wx.Dialog, but a SettingsPanel (a wx.Panel)
 #. is a valid parent - NVDA's own SettingsPanel.makeSettings passes self the same way.
 #. ty: ignore[invalid-argument-type]
-#. Translators: The label for a list of check boxes in RDAccess settings to set operating mode.
-#: addon\globalPlugins\rdAccess\settingsPanel.py:39
-msgid "&Enable remote desktop accessibility for"
-msgstr "&Aktivieren Sie die Zugänglichkeit von Remote-Desktop für"
+#. Translators: The label for a list of check boxes in the settings panel
+#. to choose for which kind of remote sessions the add-on is active.
+#: addon/globalPlugins/rdAccess/settingsPanel.py:42
+msgid "&Enable the add-on for"
+msgstr "Erweiterung &aktivieren für"
 
-#. Translators: The label for a setting in RDAccess settings to keep the caps lock key
-#. in sync between the client and the server.
-#: addon\globalPlugins\rdAccess\settingsPanel.py:55
-msgid "S&ynchronize the caps lock key between client and server"
+#. Translators: The label for a setting in the settings panel to keep the caps lock key
+#. of this computer and of the remote computer in sync.
+#: addon/globalPlugins/rdAccess/settingsPanel.py:58
+msgid "S&ynchronize the caps lock key with the remote computer"
+msgstr "&Feststelltaste mit dem Remotecomputer synchronisieren"
+
+#. Translators: This is the label for a group of options in the settings panel
+#. that apply when another computer connects to this computer.
+#: addon/globalPlugins/rdAccess/settingsPanel.py:66
+msgid "Incoming remote sessions"
+msgstr "Eingehende Fernsitzungen"
+
+#. Translators: The label for a setting in the settings panel to let NVDA
+#. switch to the speech of the connecting computer whenever it offers it.
+#: addon/globalPlugins/rdAccess/settingsPanel.py:74
+msgid "Switch to &remote speech automatically when available"
+msgstr "Automatisch zur Remote-&Sprachausgabe wechseln, sobald verfügbar"
+
+#. Translators: This is the label for a group of options in the settings panel
+#. that apply when this computer connects to a remote computer.
+#: addon/globalPlugins/rdAccess/settingsPanel.py:82
+msgid "Outgoing remote sessions"
+msgstr "Ausgehende Fernsitzungen"
+
+#: addon/globalPlugins/rdAccess/settingsPanel.py:91
+msgid ""
+"&Allow the remote computer to change speech and braille settings, including "
+"the voice"
 msgstr ""
+"Dem Remotecomputer erlauben, Sprach- und Brailleeinstellungen einschließlich "
+"der Stimme zu &ändern"
 
-#. Translators: This is the label for a group of options in the
-#. Remote Desktop settings panel.
-#: addon\globalPlugins\rdAccess\settingsPanel.py:63
-msgid "Server"
-msgstr "Server"
-
-#. Translators: The label for a setting in RDAccess settings to let NVDA
-#. activate remote speech whenever a remote session offers it.
-#: addon\globalPlugins\rdAccess\settingsPanel.py:71
-msgid "&Automatically switch to remote speech when available"
+#. Translators: The label for a setting in the settings panel to keep the support for
+#. outgoing remote sessions registered in Windows after NVDA has exited.
+#: addon/globalPlugins/rdAccess/settingsPanel.py:100
+msgid "&Keep support for outgoing remote sessions after NVDA exits"
 msgstr ""
+"&Unterstützung für ausgehende Fernsitzungen nach dem Beenden von NVDA "
+"beibehalten"
 
-#. Translators: This is the label for a group of options in the
-#. Remote Desktop settings panel.
-#: addon\globalPlugins\rdAccess\settingsPanel.py:79
-msgid "Client"
-msgstr "Client"
+#. Translators: The label for a setting in the settings panel to enable
+#. outgoing remote sessions through the Microsoft Remote Desktop client.
+#: addon/globalPlugins/rdAccess/settingsPanel.py:108
+msgid "Enable &Microsoft Remote Desktop support"
+msgstr "&Microsoft-Remotedesktop-Unterstützung aktivieren"
 
-#. Translators: The label for a setting in RDAccess settings to enable
-#. support for exchanging driver settings between the local and the remote system.
-#: addon\globalPlugins\rdAccess\settingsPanel.py:87
-msgid "&Allow remote system to control driver settings"
-msgstr "&Steuerung der Treiber-Einstellungen durch ein Remote-System zulassen"
-
-#. Translators: The label for a setting in RDAccess settings to enable
-#. persistent registration of RD Pipe to the Windows registry.
-#: addon\globalPlugins\rdAccess\settingsPanel.py:95
-msgid "&Persist client support when exiting NVDA"
-msgstr "Client-Unterstützung beim NVDA-Beenden &beibehalten"
-
-#. Translators: The label for a setting in RDAccess settings to enable
-#. registration of RD Pipe to the Windows registry for remote desktop support.
-#: addon\globalPlugins\rdAccess\settingsPanel.py:103
-msgid "Enable default &Remote Desktop support"
-msgstr ""
-
-#. Translators: The label for a setting in RDAccess settings to enable
-#. registration of RD Pipe to the Windows registry for Citrix support.
-#: addon\globalPlugins\rdAccess\settingsPanel.py:111
+#. Translators: The label for a setting in the settings panel to enable
+#. outgoing remote sessions through Citrix Workspace.
+#: addon/globalPlugins/rdAccess/settingsPanel.py:116
 msgid "Enable &Citrix Workspace support"
-msgstr "Aktivieren der Unterstützung für &Citrix Workspace"
+msgstr "&Citrix-Workspace-Unterstützung aktivieren"
 
-#. Translators: The label for a combobox in RDAccess settings to control connection notifications.
-#: addon\globalPlugins\rdAccess\settingsPanel.py:116
+#. Translators: The label for a combobox in the settings panel to control connection notifications.
+#: addon/globalPlugins/rdAccess/settingsPanel.py:121
 msgid "&Notify of connection changes with"
 msgstr "&Benachrichtigung über Verbindungsänderungen mit"
 
-#. Translators: The label for a spin control in RDAccess settings to set the
-#. pitch change percentage applied to incoming remote speech.
-#: addon\globalPlugins\rdAccess\settingsPanel.py:129
-msgid "Incoming speech &pitch change percentage"
-msgstr ""
+#. Translators: The label for a spin control in the settings panel to set the
+#. pitch change in percent applied to speech from the remote computer.
+#: addon/globalPlugins/rdAccess/settingsPanel.py:134
+msgid "&Pitch change for speech from the remote computer (percent)"
+msgstr "&Tonhöhenänderung für Sprache vom Remotecomputer (Prozent)"
 
-#. Translators: The label for a combobox in RDAccess settings to control RdPIpe log level.
-#: addon\globalPlugins\rdAccess\settingsPanel.py:139
-msgid "&RdPipe log level"
-msgstr ""
+#. Translators: The label for a combobox in the settings panel to control the log level
+#. of the component that connects NVDA to the remote desktop client.
+#: addon/globalPlugins/rdAccess/settingsPanel.py:145
+msgid "Connection component &log level"
+msgstr "&Protokollstufe der Verbindungskomponente"
 
-#. Translators: The label for a button in RDAccess settings to open the rdPipe Log
-#: addon\globalPlugins\rdAccess\settingsPanel.py:149
-msgid "Open RdPipe Log..."
-msgstr ""
+#. Translators: The label for a button in the settings panel to open the log
+#. of the component that connects NVDA to the remote desktop client.
+#: addon/globalPlugins/rdAccess/settingsPanel.py:156
+msgid "Open connection component log..."
+msgstr "Protokoll der Verbindungskomponente öffnen..."
 
-#. Translators: The label for a button in RDAccess settings to open a diagnostics report.
-#: addon\globalPlugins\rdAccess\settingsPanel.py:154
+#. Translators: The label for a button in the settings panel to open a diagnostics report.
+#: addon/globalPlugins/rdAccess/settingsPanel.py:161
 msgid "Open diagnostics report..."
 msgstr "Diagnosebericht öffnen..."
 
-#: addon\globalPlugins\rdAccess\settingsPanel.py:183
-msgid "You need to enable remote destkop accessibility support for at least incoming or outgoing connections."
-msgstr "Sie müssen die Unterstützung der Zugänglichkeit von Remote-Desktop zumindest für eingehende und ausgehende Verbindungen aktivieren."
+#. Translators: Message to report wrong configuration of operating mode.
+#: addon/globalPlugins/rdAccess/settingsPanel.py:189
+msgid ""
+"You need to enable the add-on for at least incoming or outgoing remote "
+"sessions."
+msgstr ""
+"Sie müssen die Erweiterung für mindestens eingehende oder ausgehende "
+"Fernsitzungen aktivieren."
 
 #. Translators: The title of the message box
-#: addon\globalPlugins\rdAccess\settingsPanel.py:187
+#: addon/globalPlugins/rdAccess/settingsPanel.py:191
 msgid "Error"
 msgstr "Fehler"
 
 #. Translators: Translation of the connection type in connection messages
-#: addon\globalPlugins\rdAccess\handlers\_remoteHandler.py:90
+#: addon/globalPlugins/rdAccess/handlers/_remoteHandler.py:93
 msgctxt "connection type"
 msgid "speech"
-msgstr "Sprach"
+msgstr "Sprachausgabe"
 
 #. Translators: Translation of the connection type in connection messages
-#: addon\globalPlugins\rdAccess\handlers\_remoteHandler.py:93
+#: addon/globalPlugins/rdAccess/handlers/_remoteHandler.py:96
 msgctxt "connection type"
 msgid "braille"
-msgstr "Braille"
+msgstr "Braillezeile"
 
 #. Translators: Translation of the connection status in connection messages.
-#: addon\globalPlugins\rdAccess\handlers\_remoteHandler.py:97
+#: addon/globalPlugins/rdAccess/handlers/_remoteHandler.py:100
 msgid "connected"
 msgstr "verbunden"
 
 #. Translators: Translation of the connection status in connection messages.
-#: addon\globalPlugins\rdAccess\handlers\_remoteHandler.py:100
+#: addon/globalPlugins/rdAccess/handlers/_remoteHandler.py:103
 msgid "disconnected"
 msgstr "getrennt"
 
 #. Translators: Translation of the connection message.
 #. (E.g. "Remote braille/speech  connected/disconnected")
-#: addon\globalPlugins\rdAccess\handlers\_remoteHandler.py:104
+#: addon/globalPlugins/rdAccess/handlers/_remoteHandler.py:107
+#, python-brace-format
 msgid "Remote {} {}"
 msgstr "Remote {} {}"
 
-#: addon\lib\configuration.py:25
-msgid "Incoming connections (Remote Desktop Server)"
-msgstr "Eingehende Verbindungen (Server via Remote Desktop)"
+#. Translators: A choice in the settings panel: another computer connects to this computer.
+#: addon/lib/configuration.py:29
+msgid "Incoming remote sessions (this computer is the remote computer)"
+msgstr "Eingehende Fernsitzungen (dieser Computer ist der Remotecomputer)"
 
-#: addon\lib\configuration.py:26
-msgid "Outgoing connections (Remote Desktop Client)"
-msgstr "Ausgehende Verbindungen (Client via Remote Desktop)"
+#. Translators: A choice in the settings panel: this computer connects to another computer.
+#: addon/lib/configuration.py:31
+msgid "Outgoing remote sessions (this computer connects to a remote computer)"
+msgstr ""
+"Ausgehende Fernsitzungen (dieser Computer verbindet sich mit einem "
+"Remotecomputer)"
 
-#. Translators: A choice in a combo box in RDAccess settings for connection notifications.
-#: addon\lib\configuration.py:47
+#. Translators: A choice in a combo box in the settings panel for connection notifications.
+#: addon/lib/configuration.py:52
 msgctxt "connection notifications"
 msgid "Off"
 msgstr "Aus"
 
-#. Translators: A choice in a combo box in RDAccess settings for connection notifications.
-#: addon\lib\configuration.py:49
+#. Translators: A choice in a combo box in the settings panel for connection notifications.
+#: addon/lib/configuration.py:54
 msgctxt "connection notifications"
 msgid "Messages"
 msgstr "Nachrichten"
 
-#. Translators: A choice in a combo box in RDAccess settings for connection notifications.
-#: addon\lib\configuration.py:51
+#. Translators: A choice in a combo box in the settings panel for connection notifications.
+#: addon/lib/configuration.py:56
 msgctxt "connection notifications"
 msgid "Sounds"
 msgstr "Töne"
 
-#. Translators: A choice in a combo box in RDAccess settings for connection notifications.
-#: addon\lib\configuration.py:55
+#. Translators: A choice in a combo box in the settings panel for connection notifications.
+#: addon/lib/configuration.py:60
 msgctxt "connection notifications"
 msgid "Both Messages and sounds"
 msgstr "Sowohl Nachrichten als auch Töne"
 
-#. Translators: Name for a remote braille display.
-#: addon\synthDrivers\remote.py:34
+#: addon/lib/protocol/__init__.py:618
+#, python-brace-format
+msgid ""
+"Remote session refused: {peer} on the remote computer and {own} on this "
+"computer do not work together. Update the add-on on this computer."
+msgstr ""
+"Fernsitzung abgelehnt: {peer} auf dem Remotecomputer und {own} auf diesem "
+"Computer passen nicht zusammen. Aktualisieren Sie die Erweiterung auf diesem "
+"Computer."
+
+#: addon/lib/protocol/__init__.py:626
+#, python-brace-format
+msgid ""
+"Remote session refused: {peer} on the remote computer and {own} on this "
+"computer do not work together. Update the add-on on the remote computer."
+msgstr ""
+"Fernsitzung abgelehnt: {peer} auf dem Remotecomputer und {own} auf diesem "
+"Computer passen nicht zusammen. Aktualisieren Sie die Erweiterung auf dem "
+"Remotecomputer."
+
+#. Translators: Name used for the add-on on the remote computer
+#. when it does not announce its name and version.
+#: addon/lib/protocol/__init__.py:631
+msgid "an older add-on"
+msgstr "eine ältere Erweiterung"
+
+#. Translators: Name for the remote speech synthesizer.
+#: addon/synthDrivers/remote.py:37
 msgid "Remote speech"
 msgstr "Unterstützung der Sprachausgabe via Remote"
 
 #. Translators: The name of a remote synthesizer setting to select the fallback synthesizer.
-#: addon\synthDrivers\remote.py:47
+#: addon/synthDrivers/remote.py:50
 msgid "&Fallback synthesizer"
 msgstr "Sprachausgabe im &Notfall"
 
-#: buildVars.py:29
-msgid "Allows using speech and braille with Microsoft Remote Desktop, Citrix Workspace, Parallels RAS and VMware Horizon"
-msgstr ""
+#. Add-on summary/title, usually the user visible name of the add-on
+#. Translators: Summary/title for this add-on
+#. to be shown on installation and add-on information found in add-on store
+#: buildVars.py:25
+msgid "RD Access Orca Mod"
+msgstr "RD Access Orca Mod"
 
+#: buildVars.py:29
+msgid ""
+"Fork of RDAccess by Leonard de Ruijter. Lets NVDA speak and show braille in "
+"remote sessions with Microsoft Remote Desktop, Citrix Workspace, Parallels "
+"RAS and VMware Horizon. The other computer runs NVDA with this add-on or "
+"Orca with the Orca Remote extension, in either direction. Both add-ons must "
+"be at matching current versions."
+msgstr ""
+"Fork von RDAccess von Leonard de Ruijter. Lässt NVDA in Fernsitzungen mit "
+"Microsoft Remotedesktop, Citrix Workspace, Parallels RAS und VMware Horizon "
+"sprechen und Braille ausgeben. Auf dem anderen Computer läuft NVDA mit "
+"dieser Erweiterung oder Orca mit der Erweiterung Orca Remote, in beide "
+"Richtungen. Beide Erweiterungen müssen in zueinander passenden aktuellen "
+"Versionen installiert sein."

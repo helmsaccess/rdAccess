@@ -37,8 +37,9 @@ class RemoteDesktopSettingsPanel(SettingsPanel):
 		# NVDA's BoxSizerHelper types its parent as wx.Dialog, but a SettingsPanel (a wx.Panel)
 		# is a valid parent - NVDA's own SettingsPanel.makeSettings passes self the same way.
 		sizer_helper = guiHelper.BoxSizerHelper(self, sizer=sizer)  # ty: ignore[invalid-argument-type]
-		# Translators: The label for a list of check boxes in RDAccess settings to set operating mode.
-		operatingModeText = _("&Enable remote desktop accessibility for")
+		# Translators: The label for a list of check boxes in the settings panel
+		# to choose for which kind of remote sessions the add-on is active.
+		operatingModeText = _("&Enable the add-on for")
 		operatingModeChoices = [i.displayString for i in configuration.OperatingMode]
 		self.operatingModes = list(configuration.OperatingMode)
 		self.operatingModeList = sizer_helper.addLabeledControl(
@@ -52,69 +53,71 @@ class RemoteDesktopSettingsPanel(SettingsPanel):
 		self.operatingModeList.Select(0)
 		self.operatingModeList.Bind(wx.EVT_CHECKLISTBOX, self.onoperatingModeChange)
 
-		# Translators: The label for a setting in RDAccess settings to keep the caps lock key
-		# in sync between the client and the server.
-		synchronizeCapsLockText = _("S&ynchronize the caps lock key between client and server")
+		# Translators: The label for a setting in the settings panel to keep the caps lock key
+		# of this computer and of the remote computer in sync.
+		synchronizeCapsLockText = _("S&ynchronize the caps lock key with the remote computer")
 		self.synchronizeCapsLockCheckbox = sizer_helper.addItem(
 			wx.CheckBox(self, label=synchronizeCapsLockText),
 		)
 		self.synchronizeCapsLockCheckbox.Value = configuration.getSynchronizeCapsLock()
 
-		# Translators: This is the label for a group of options in the
-		# Remote Desktop settings panel.
-		serverGroupText = _("Server")
+		# Translators: This is the label for a group of options in the settings panel
+		# that apply when another computer connects to this computer.
+		serverGroupText = _("Incoming remote sessions")
 		serverGroupSizer = wx.StaticBoxSizer(wx.VERTICAL, self, label=serverGroupText)
 		serverGroupBox = serverGroupSizer.GetStaticBox()
 		serverGroup = guiHelper.BoxSizerHelper(self, sizer=serverGroupSizer)  # ty: ignore[invalid-argument-type]
 		sizer_helper.addItem(serverGroup)
 
-		# Translators: The label for a setting in RDAccess settings to let NVDA
-		# activate remote speech whenever a remote session offers it.
-		recoverRemoteSpeechText = _("&Automatically switch to remote speech when available")
+		# Translators: The label for a setting in the settings panel to let NVDA
+		# switch to the speech of the connecting computer whenever it offers it.
+		recoverRemoteSpeechText = _("Switch to &remote speech automatically when available")
 		self.recoverRemoteSpeechCheckbox = serverGroup.addItem(
 			wx.CheckBox(serverGroupBox, label=recoverRemoteSpeechText),
 		)
 		self.recoverRemoteSpeechCheckbox.Value = configuration.getRecoverRemoteSpeech()
 
-		# Translators: This is the label for a group of options in the
-		# Remote Desktop settings panel.
-		clientGroupText = _("Client")
+		# Translators: This is the label for a group of options in the settings panel
+		# that apply when this computer connects to a remote computer.
+		clientGroupText = _("Outgoing remote sessions")
 		clientGroupSizer = wx.StaticBoxSizer(wx.VERTICAL, self, label=clientGroupText)
 		clientGroupBox = clientGroupSizer.GetStaticBox()
 		clientGroup = guiHelper.BoxSizerHelper(self, sizer=clientGroupSizer)  # ty: ignore[invalid-argument-type]
 		sizer_helper.addItem(clientGroup)
 
-		# Translators: The label for a setting in RDAccess settings to enable
-		# support for exchanging driver settings between the local and the remote system.
-		driverSettingsManagementText = _("&Allow remote system to control driver settings")
+		# Translators: The label for a setting in the settings panel that allows the remote computer
+		# to read and change the speech and braille settings of this computer, and to choose its voice.
+		driverSettingsManagementText = _(
+			"&Allow the remote computer to change speech and braille settings, including the voice",
+		)
 		self.driverSettingsManagementCheckbox = clientGroup.addItem(
 			wx.CheckBox(clientGroupBox, label=driverSettingsManagementText),
 		)
 		self.driverSettingsManagementCheckbox.Value = configuration.getDriverSettingsManagement()
 
-		# Translators: The label for a setting in RDAccess settings to enable
-		# persistent registration of RD Pipe to the Windows registry.
-		persistentRegistrationText = _("&Persist client support when exiting NVDA")
+		# Translators: The label for a setting in the settings panel to keep the support for
+		# outgoing remote sessions registered in Windows after NVDA has exited.
+		persistentRegistrationText = _("&Keep support for outgoing remote sessions after NVDA exits")
 		self.persistentRegistrationCheckbox = clientGroup.addItem(
 			wx.CheckBox(clientGroupBox, label=persistentRegistrationText),
 		)
 		self.persistentRegistrationCheckbox.Value = configuration.getPersistentRegistration()
 
-		# Translators: The label for a setting in RDAccess settings to enable
-		# registration of RD Pipe to the Windows registry for remote desktop support.
-		remoteDesktopSupportText = _("Enable default &Remote Desktop support")
+		# Translators: The label for a setting in the settings panel to enable
+		# outgoing remote sessions through the Microsoft Remote Desktop client.
+		remoteDesktopSupportText = _("Enable &Microsoft Remote Desktop support")
 		self.remoteDesktopSupportCheckbox = clientGroup.addItem(
 			wx.CheckBox(clientGroupBox, label=remoteDesktopSupportText),
 		)
 		self.remoteDesktopSupportCheckbox.Value = configuration.getRemoteDesktopSupport()
 
-		# Translators: The label for a setting in RDAccess settings to enable
-		# registration of RD Pipe to the Windows registry for Citrix support.
+		# Translators: The label for a setting in the settings panel to enable
+		# outgoing remote sessions through Citrix Workspace.
 		citrixSupportText = _("Enable &Citrix Workspace support")
 		self.citrixSupportCheckbox = clientGroup.addItem(wx.CheckBox(clientGroupBox, label=citrixSupportText))
 		self.citrixSupportCheckbox.Value = configuration.getCitrixSupport()
 
-		# Translators: The label for a combobox in RDAccess settings to control connection notifications.
+		# Translators: The label for a combobox in the settings panel to control connection notifications.
 		connectionNotificationsLabelText = _("&Notify of connection changes with")
 		connectionNotificationsChoices = [
 			mode.displayString for mode in configuration.ConnectionNotifications
@@ -126,9 +129,9 @@ class RemoteDesktopSettingsPanel(SettingsPanel):
 		)
 		self.connectionNotificationsList.Selection = configuration.getConnectionNotifications()
 
-		# Translators: The label for a spin control in RDAccess settings to set the
-		# pitch change percentage applied to incoming remote speech.
-		incomingSpeechPitchChangeLabelText = _("Incoming speech &pitch change percentage")
+		# Translators: The label for a spin control in the settings panel to set the
+		# pitch change in percent applied to speech from the remote computer.
+		incomingSpeechPitchChangeLabelText = _("&Pitch change for speech from the remote computer (percent)")
 		self.incomingSpeechPitchChangeSpinCtrl = clientGroup.addLabeledControl(
 			incomingSpeechPitchChangeLabelText,
 			nvdaControls.SelectOnFocusSpinCtrl,
@@ -137,8 +140,9 @@ class RemoteDesktopSettingsPanel(SettingsPanel):
 			initial=configuration.getIncomingSpeechPitchChange(),
 		)
 
-		# Translators: The label for a combobox in RDAccess settings to control RdPIpe log level.
-		rdPipeLogLevelLabelText = _("&RdPipe log level")
+		# Translators: The label for a combobox in the settings panel to control the log level
+		# of the component that connects NVDA to the remote desktop client.
+		rdPipeLogLevelLabelText = _("Connection component &log level")
 		rdPipeLogLevelChoices = [level.displayString for level in rdPipe.RdPipeLogLevel]
 		self.rdPipeLogLevelList = clientGroup.addLabeledControl(
 			rdPipeLogLevelLabelText,
@@ -147,12 +151,13 @@ class RemoteDesktopSettingsPanel(SettingsPanel):
 		)
 		self.rdPipeLogLevelList.Selection = rdPipe.getRdPipeLogLevel()
 
-		# Translators: The label for a button in RDAccess settings to open the rdPipe Log
-		label = _("Open RdPipe Log...")
+		# Translators: The label for a button in the settings panel to open the log
+		# of the component that connects NVDA to the remote desktop client.
+		label = _("Open connection component log...")
 		self.openRdPipeLogButton = clientGroup.addItem(wx.Button(self, label=label))
 		self.openRdPipeLogButton.Bind(wx.EVT_BUTTON, self.showRdPipeLogViewer)
 
-		# Translators: The label for a button in RDAccess settings to open a diagnostics report.
+		# Translators: The label for a button in the settings panel to open a diagnostics report.
 		label = _("Open diagnostics report...")
 		self.openDiagnosticsButton = sizer_helper.addItem(wx.Button(self, label=label))
 		self.openDiagnosticsButton.Bind(wx.EVT_BUTTON, showDiagnosticsReport)
@@ -181,10 +186,7 @@ class RemoteDesktopSettingsPanel(SettingsPanel):
 		if not self.operatingModeList.CheckedItems:
 			messageBox(
 				# Translators: Message to report wrong configuration of operating mode.
-				_(
-					"You need to enable remote destkop accessibility support for at least "
-					"incoming or outgoing connections.",
-				),
+				_("You need to enable the add-on for at least incoming or outgoing remote sessions."),
 				# Translators: The title of the message box
 				_("Error"),
 				wx.OK | wx.ICON_ERROR,

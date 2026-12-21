@@ -33,7 +33,7 @@ else:
 
 
 class remoteSynthDriver(driver.RemoteDriver, synthDriverHandler.SynthDriver):
-	# Translators: Name for a remote braille display.
+	# Translators: Name for the remote speech synthesizer.
 	description = _("Remote speech")
 	supportedNotifications = {
 		synthDriverHandler.synthIndexReached,

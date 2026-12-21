@@ -126,7 +126,7 @@ def showDiagnosticsReport(_evt: wx.CommandEvent | None = None):
 	ui.browseableMessage(
 		message=getDiagnosticsReport(),
 		# Translators: Title of the diagnostics report dialog.
-		title=_("RDAccess Diagnostics"),
+		title=_("Remote session diagnostics"),
 		closeButton=True,
 		copyButton=True,
 	)
