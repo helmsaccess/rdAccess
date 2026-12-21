@@ -9,7 +9,7 @@ Es baut auf weiteren Arbeiten auf, denen ebenfalls Dank gilt:
 
 * [RD Pipe][rdpipe], ebenfalls von Leonard de Ruijter, stellt den virtuellen Kanal im Remotedesktop-Client bereit.
 * Aufbau und Build-System stammen aus der [NVDA-Add-on-Vorlage][template] der NVDA-Add-on-Gemeinschaft, gepflegt von NV Access.
-* Protokollversion 2 folgt dem Nachrichtenformat von NVDAs Fernzugriff, der aus dem Add-on [NVDA Remote][nvdaremote] von Tyler Spivey und Christopher Toth hervorgegangen ist.
+* Protokollversion 3 folgt dem Nachrichtenformat von NVDAs Fernzugriff, der aus dem Add-on [NVDA Remote][nvdaremote] von Tyler Spivey und Christopher Toth hervorgegangen ist.
 
 Dieser Fork wird von Emanuel Helms (<emanuel@helmsaccess.de>) gepflegt.
 Er steht in keiner Verbindung zum ursprünglichen Autor und wird nicht von ihm unterstützt.
@@ -23,15 +23,21 @@ Fehler in diesem Fork bitte [hier][issues] melden, nicht beim RDAccess-Projekt.
 
 ## Was dieser Fork ergänzt
 
-RDAccess lässt NVDA auf einem Remotedesktop-Server über NVDA auf dem Client sprechen und Braille ausgeben.
-Dieser Fork ergänzt eine zweite Art von Server: einen Linux-Desktop mit dem Bildschirmleser Orca, erreichbar über xrdp.
-Auf Linux sendet die Erweiterung [Orca Remote][orcaremote] Orcas Sprache und Braille über denselben virtuellen Kanal.
-Unter Windows spricht NVDA mit diesem Add-on sie mit deiner lokalen Stimme und zeigt sie auf deiner lokalen Braillezeile.
+RDAccess lässt NVDA in einer Fernsitzung über NVDA auf dem Computer sprechen und Braille ausgeben, von dem aus man sich verbindet.
+Dieser Fork lässt Orca auf dem anderen Computer die Rolle von NVDA übernehmen, in beide Richtungen:
 
-Die Erweiterungen sind optionale Protokollfähigkeiten.
-Ein Server nutzt sie nur, wenn er sie anfragt; Verbindungen zu gewöhnlichen NVDA-Servern verhalten sich wie mit RDAccess.
+* NVDA auf diesem Computer verbindet sich über den Microsoft-Remotedesktop-Client (oder Citrix Workspace und ähnliche Clients) mit einem Linux-Desktop, zum Beispiel über xrdp, auf dem Orca läuft.
+  Auf diesem Linux-Computer wird die Erweiterung [Orca Remote][orcaremote] in Orca installiert.
+  NVDA gibt Orcas Sprache mit Ihrer lokalen Stimme aus und zeigt Orcas Braille auf Ihrer lokalen Braillezeile.
+* Orca auf einem Linux-Computer verbindet sich mit FreeRDP mit einem Windows-Computer, auf dem NVDA mit diesem Add-on in der Fernsitzung läuft.
+  Auf dem Linux-Computer werden die Erweiterung [Orca Remote][orcaremote] und ihr FreeRDP-Add-in installiert.
+  Orca spricht und zeigt Braille für das, was NVDA in der Sitzung sendet.
 
-Sprache von Orca:
+Beide Erweiterungen sprechen Protokollversion 3, die im Projekt Orca Remote in `docs/protokoll.md` festgelegt ist.
+Beide Seiten prüfen beim Verbindungsaufbau die genaue Version; die Erweiterungen müssen daher in zueinander passenden aktuellen Versionen installiert sein.
+Passen sie nicht zusammen, wird die Fernsitzung abgelehnt und NVDA meldet, welche Erweiterung zu aktualisieren ist.
+
+Sprache von Orca auf dem Remotecomputer:
 
 * Jede Äußerung hat eine eigene Kennung. Fortschrittsmarken, Ende und Abbruch werden der richtigen Äußerung zugeordnet.
 * Der Client meldet, wann er sprechen kann, damit die ersten Ansagen nach dem Verbinden nicht verloren gehen.
@@ -39,7 +45,7 @@ Sprache von Orca:
 * Orca kann eine NVDA-Stimme wählen oder NVDAs aktueller Stimme folgen.
 * Sprache mehrerer verbundener Sitzungen wird je Verbindung eingereiht. Abbruch oder Pause einer Sitzung betrifft weder andere Sitzungen noch lokale NVDA-Sprache.
 
-Braille von Orca:
+Braille von Orca auf dem Remotecomputer:
 
 * Orca sendet fertige Braillezellen, NVDA zeigt sie unverändert.
 * Weiterblättern, Zeilennavigation, Routing, Braillepunkte und einfache Bearbeitungstasten der Zeile gehen als benannte Aktionen an Orca.
@@ -62,31 +68,33 @@ Es ersetzt RDAccess und darf nicht daneben installiert sein, weil beide denselbe
 
 Das Add-on ist nicht im NVDA-Add-on-Store. Updates werden ebenso aus einer neueren `.nvda-addon`-Datei installiert.
 
-Für einen Linux-Server [Orca Remote][orcaremote] für den Benutzer installieren, der sich über xrdp anmeldet, und in Orca „Orca Remote“ als Sprachsynthesizer wählen.
+Für einen Linux-Desktop mit Orca als Remotecomputer [Orca Remote][orcaremote] für den Benutzer installieren, der sich dort anmeldet, und in Orca „Orca Remote“ als Sprachsynthesizer wählen.
+Für Orca auf einem Linux-Computer, der sich mit Windows verbindet, dort Orca Remote und das FreeRDP-Add-in installieren.
 
-## Erste Schritte mit NVDA-Servern
+## Erste Schritte
 
-1. Das Add-on auf Client und Server mit NVDA installieren.
-1. Das entfernte System sollte automatisch mit der lokalen Stimme sprechen. Falls nicht, im NVDA des Servers im Dialog zur Synthesizerauswahl den Remote-Synthesizer wählen.
+1. Das Add-on auf diesem Computer installieren, und auf dem Remotecomputer entweder ebenfalls das Add-on (wenn dort NVDA läuft) oder Orca Remote (wenn dort Orca läuft; verbindet sich ein Linux-Computer mit Windows, wird auch das FreeRDP-Add-in benötigt).
+1. Die Fernsitzung sollte automatisch mit der Stimme des Computers sprechen, von dem aus Sie sich verbinden. Falls nicht, im NVDA der Fernsitzung im Dialog zur Synthesizerauswahl den Remote-Synthesizer wählen.
 1. Für Braille im Dialog zur Braillezeilenauswahl die automatische Erkennung aktivieren.
 
 ## Einstellungen
 
-Die Einstellungen stehen in NVDAs Einstellungsdialog unter der Kategorie Remote Desktop. Nicht übersetzte Optionen erscheinen dort auf Englisch:
+Die Einstellungen stehen in NVDAs Einstellungsdialog unter der Kategorie „Zugänglichkeit von Remote-Desktop“:
 
-* **Aktivieren Sie die Zugänglichkeit von Remote-Desktop für:** „Eingehende Verbindungen (Server via Remote Desktop)“ und „Ausgehende Verbindungen (Client via Remote Desktop)“. Für Linux-Server mit Orca genügt unter Windows der Clientmodus.
-* **Automatically switch to remote speech when available:** nur im Servermodus; aktiviert Remote-Sprache, sobald ein Client sie anbietet.
-* **Steuerung der Treiber-Einstellungen durch ein Remote-System zulassen:** Stimme, Tonhöhe usw. vom entfernten System aus steuern. Nur dann kann Orca aus NVDAs Stimmen wählen; sonst spricht Orca mit NVDAs aktueller Stimme.
-* **Client-Unterstützung beim NVDA-Beenden beibehalten:** hält den Clientteil im Remotedesktop-Client auch ohne laufendes NVDA geladen.
-* **Enable default Remote Desktop support** und **Enable Citrix Workspace support:** laden den Clientteil in mstsc bzw. Citrix Workspace.
-* **Benachrichtigung über Verbindungsänderungen mit:** aus, Meldungen, Klänge oder beides.
-* **Incoming speech pitch change percentage:** unterscheidet entfernte von lokaler Sprache, −100 bis 100 Prozent, Standard 10.
+* **Erweiterung aktivieren für:** „Eingehende Fernsitzungen (dieser Computer ist der Remotecomputer)“ und „Ausgehende Fernsitzungen (dieser Computer verbindet sich mit einem Remotecomputer)“. Für einen Linux-Desktop mit Orca als Remotecomputer genügen unter Windows die ausgehenden Fernsitzungen.
+* **Feststelltaste mit dem Remotecomputer synchronisieren:** hält den Zustand der Feststelltaste auf beiden Computern gleich. Funktioniert mit einem Remotecomputer, auf dem NVDA läuft; Orca meldet den Zustand nicht.
+* **Automatisch zur Remote-Sprachausgabe wechseln, sobald verfügbar:** gehört zu den eingehenden Fernsitzungen; aktiviert die Remote-Sprachausgabe, sobald der Computer, von dem aus Sie sich verbinden, sie anbietet.
+* **Dem Remotecomputer erlauben, Sprach- und Brailleeinstellungen einschließlich der Stimme zu ändern:** gehört zu den ausgehenden Fernsitzungen; der Remotecomputer kann Einstellungen von Sprachausgabe und Braillezeile dieses Computers lesen und ändern, zum Beispiel Stimme und Tonhöhe. Nur dann kann Orca aus den Stimmen dieses Computers wählen; sonst spricht Orca mit der aktuellen Stimme.
+* **Unterstützung für ausgehende Fernsitzungen nach dem Beenden von NVDA beibehalten:** hält die Anbindung an den Remotedesktop-Client auch ohne laufendes NVDA geladen; nur bei installierten NVDA-Kopien.
+* **Microsoft-Remotedesktop-Unterstützung aktivieren** und **Citrix-Workspace-Unterstützung aktivieren:** laden die Anbindung in mstsc bzw. Citrix Workspace.
+* **Benachrichtigung über Verbindungsänderungen mit:** aus, Nachrichten, Töne oder beides.
+* **Tonhöhenänderung für Sprache vom Remotecomputer (Prozent):** unterscheidet entfernte von lokaler Sprache, −100 bis 100 Prozent, Standard 10.
+* **Protokollstufe der Verbindungskomponente** und **Protokoll der Verbindungskomponente öffnen…:** Protokoll der Komponente, die NVDA mit dem Remotedesktop-Client verbindet.
 * **Diagnosebericht öffnen…:** JSON-Bericht für Fehlermeldungen.
 
 ## Kompatibilität
 
-* NVDA-Server und -Clients mit RDAccess 2.0 oder neuer bzw. mit diesem Add-on funktionieren in beide Richtungen.
-* Brailleeingaben an Server mit RDAccess 1.x werden nicht unterstützt.
+* Die Erweiterung auf diesem Computer und die Gegenstelle auf dem Remotecomputer, NVDA mit diesem Add-on oder Orca mit Orca Remote, müssen in zueinander passenden aktuellen Versionen installiert sein. RDAccess und frühere Versionen dieses Add-ons sind nicht kompatibel.
 * Die Linux-Erweiterungen sind mit Orca 51.1, Speech Dispatcher 0.12.1 und xrdp 0.10.6.1 unter openSUSE Tumbleweed geprüft, über den Windows-Remotedesktop-Client (mstsc) mit NVDA 2026.3.
 
 ## Externe Komponenten

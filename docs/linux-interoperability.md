@@ -1,16 +1,26 @@
-# Linux servers and protocol version 3
+# Orca counterpart and protocol version 3
 
 RD Access Orca Mod speaks protocol version 3 with NVDA and with the
-[Orca Remote](https://github.com/helmsaccess/orca-remote) extension on Linux
-servers. The normative specification is `docs/protokoll.md` in the Orca Remote
-project; this document describes how this add-on handles it. There is one
-format, JSON Lines, and one check when a connection starts: each side sends
-`protocol_version` with its protocol version, the channel name and its software,
-and drops the connection on a mismatch after reporting both versions and both
-programs to the user. A message before the peer's `protocol_version`, a line that
-is not a JSON object, an unknown message type, a missing or unexpected field and
-an unknown attribute are protocol errors that also drop the connection. RD Pipe
-and the virtual channel names are unchanged.
+[Orca Remote](https://github.com/helmsaccess/orca-remote) extension of Orca on
+Linux, in both directions: NVDA connects through the Microsoft Remote Desktop
+client to a Linux desktop with Orca, and Orca on Linux connects through FreeRDP
+to NVDA in a Windows session. The normative specification is `docs/protokoll.md`
+in the Orca Remote project; this document describes how this add-on handles it.
+There is one format, JSON Lines, and one check when a connection starts: each
+side sends `protocol_version` with its protocol version, the channel name and
+its software (`RD Access Orca Mod` and the add-on version). The first byte of a
+connection must open a JSON object; anything else is a peer of an earlier
+protocol and is not buffered. On a server driver every transport XON starts a
+new connection with fresh state.
+
+A peer with another protocol version is refused. The user hears which add-on to
+update: the one on this computer when the peer's version is higher, otherwise
+the one on the remote computer; the log names both protocol versions and both
+programs. A message before the peer's `protocol_version`, a hello with the
+right version but another channel or invalid software, a line that is not a JSON
+object, an unknown message type, a missing or unexpected field and an unknown
+attribute are protocol errors that drop the connection without that message. RD
+Pipe and the virtual channel names are unchanged.
 
 ## Speech
 

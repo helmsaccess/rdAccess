@@ -23,15 +23,21 @@ Please report problems with this fork [here][issues], not to the RDAccess projec
 
 ## What this fork adds
 
-RDAccess lets NVDA on a remote desktop server speak and show braille through NVDA on the client.
-This fork adds a second kind of server: a Linux desktop running the Orca screen reader, reached through xrdp.
-On the Linux side, the [Orca Remote][orcaremote] extension sends Orca's speech and braille over the same virtual channel.
-On Windows, NVDA with this add-on speaks it with your local synthesizer and shows it on your local braille display.
+RDAccess lets NVDA in a remote session speak and show braille through NVDA on the computer you connect from.
+This fork lets Orca take the place of NVDA on the other computer, in both directions:
+
+* NVDA on this computer connects through the Microsoft Remote Desktop client (or Citrix Workspace and similar clients) to a Linux desktop, for example one served by xrdp, where Orca runs.
+  Install the [Orca Remote][orcaremote] extension in Orca on that Linux computer.
+  NVDA speaks Orca's speech with your local synthesizer and shows Orca's braille on your local braille display.
+* Orca on a Linux computer connects with FreeRDP to a Windows computer where NVDA with this add-on runs in the remote session.
+  Install the [Orca Remote][orcaremote] extension and its FreeRDP add-in on the Linux computer.
+  Orca speaks and shows braille for what NVDA in the session sends.
 
 Both add-ons speak protocol version 3, which is specified in `docs/protokoll.md` of the Orca Remote project.
-The client and the server check the exact version when a connection starts, so both sides must be installed in matching versions.
+Both sides check the exact version when a connection starts, so the add-ons must be installed in matching current versions.
+If they do not match, the remote session is refused and NVDA announces which add-on needs an update.
 
-Speech from Orca:
+Speech from Orca on the remote computer:
 
 * Every utterance has its own identifier.
   Progress marks, completion and cancellation are reported for the right utterance, so Orca knows exactly what has been spoken.
@@ -41,7 +47,7 @@ Speech from Orca:
 * Speech from several connected sessions is queued per connection.
   Cancelling or pausing one session does not affect speech from another session or from local NVDA.
 
-Braille from Orca:
+Braille from Orca on the remote computer:
 
 * Orca sends ready-made braille cells; NVDA displays them unchanged.
 * Panning, line navigation, cursor routing, braille dots and basic editing keys from your display are sent to Orca as named actions.
@@ -65,13 +71,14 @@ It replaces RDAccess and must not be installed next to it, because both register
 The add-on is not available in the NVDA add-on store.
 Updates are installed the same way from a newer `.nvda-addon` file.
 
-For a Linux server, install [Orca Remote][orcaremote] for the user who logs in through xrdp and choose Orca Remote as the speech synthesizer in Orca.
+For a Linux desktop with Orca as the remote computer, install [Orca Remote][orcaremote] for the user who logs in there and choose Orca Remote as the speech synthesizer in Orca.
+For Orca on a Linux computer that connects to Windows, install Orca Remote and its FreeRDP add-in there.
 
-## Getting started with NVDA servers
+## Getting started
 
-1. Install the add-on on both a client and a server copy of NVDA.
-1. The remote system should automatically start speaking using the local speech synthesizer.
-   If not, in the NVDA instance on the server, select the remote speech synthesizer from NVDA's synthesizer selection dialog.
+1. Install the add-on on this computer and on the remote computer if it runs NVDA, or install Orca Remote on the remote computer if it runs Orca. Orca Remote on a Linux computer that connects to Windows also needs its FreeRDP add-in.
+1. The remote session should automatically start speaking using the speech synthesizer of the computer you connect from.
+   If not, in the NVDA instance in the remote session, select the remote speech synthesizer from NVDA's synthesizer selection dialog.
 1. To use braille, enable automatic braille display detection using the braille display selection dialog.
 
 ## Configuration
@@ -81,36 +88,44 @@ Then, choose the Remote Desktop category.
 
 This dialog contains the following settings:
 
-### Enable Remote Desktop Accessibility for
+### Enable the add-on for
 
 This list of checkboxes controls the operating mode of the add-on.
 Choose between:
 
-* Incoming connections (Remote Desktop Server): Choose this option if the current instance of NVDA is running on a remote desktop server.
-* Outgoing connections (Remote Desktop Client): Choose this option if the current instance of NVDA is running on a remote desktop client that connects to one or more servers.
+* Incoming remote sessions (this computer is the remote computer): Choose this option if NVDA on this computer runs in a remote session that another computer connects to.
+  The other computer can run NVDA with this add-on or Orca with Orca Remote and its FreeRDP add-in.
+* Outgoing remote sessions (this computer connects to a remote computer): Choose this option if this computer connects to one or more remote computers.
+  A remote computer can run NVDA with this add-on or Orca with Orca Remote.
 
 To ensure a smooth start with the add-on, all options are enabled by default.
-However, you are encouraged to disable server or client mode as appropriate.
-For Linux servers with Orca, only client mode is needed on Windows.
+However, you are encouraged to disable incoming or outgoing sessions as appropriate.
+For a Linux desktop with Orca as the remote computer, only outgoing remote sessions are needed on Windows.
 
-### Automatically Switch to Remote Speech when Available
+### Synchronize the caps lock key with the remote computer
 
-This option is only available in server mode.
-It ensures that Remote Speech is activated as soon as a remote desktop client offers it, similar to braille display auto-detection, and that the connection is automatically re-established when it is lost.
-While Remote Speech is active this way, your configured synthesizer is left untouched, and switching configuration profiles no longer falls back to it.
+The caps lock state of this computer and of the remote computer is kept equal.
+It works with a remote computer that runs NVDA; Orca does not report its caps lock state.
+
+### Switch to remote speech automatically when available
+
+This option belongs to incoming remote sessions.
+It ensures that remote speech is activated as soon as the computer you connect from offers it, similar to braille display auto-detection, and that the connection is automatically re-established when it is lost.
+While remote speech is active this way, your configured synthesizer is left untouched, and switching configuration profiles no longer falls back to it.
 
 This option is enabled by default.
-It is strongly encouraged to leave this option enabled if the Remote Desktop server has no audio output.
+It is strongly encouraged to leave this option enabled if the remote computer has no audio output.
 
-### Allow Remote System to Control Driver Settings
+### Allow the remote computer to change speech and braille settings, including the voice
 
-When enabled in the client, this option allows you to control driver settings (such as synthesizer voice and pitch) from the remote system.
-Changes made on the remote system will automatically reflect locally.
-Orca can choose from NVDA's voices only while this option is enabled; otherwise Orca speaks with NVDA's current voice.
+This option belongs to outgoing remote sessions.
+When enabled, the remote computer can read and change settings of the speech synthesizer and braille display of this computer, such as voice and pitch.
+Changes made on the remote computer are applied here.
+Orca can choose from the voices of this computer only while this option is enabled; otherwise Orca speaks with the current voice.
 
-### Persist Client Support When Exiting NVDA
+### Keep support for outgoing remote sessions after NVDA exits
 
-This client option, available on installed copies of NVDA, ensures that the client portion of NVDA is loaded in your remote desktop client even when NVDA is not running.
+This option for outgoing remote sessions, available on installed copies of NVDA, ensures that the part of the add-on that connects to the remote desktop client stays loaded there even when NVDA is not running.
 
 To use the client portion of the add-on, changes need to be made in the Windows Registry.
 The add-on ensures that these changes are made under the profile of the current user, requiring no administrative privileges.
@@ -119,16 +134,16 @@ Therefore, NVDA can automatically apply the necessary changes when loaded and un
 This option is disabled by default.
 However, if you are running an installed copy and you are the only user of the system, it is advised to enable this option for smooth operation when connecting to a remote system after NVDA starts.
 
-### Enable Default Remote Desktop Support
+### Enable Microsoft Remote Desktop support
 
-This option, enabled by default, ensures that the client portion of the add-on is loaded in the Microsoft Remote Desktop client (mstsc) when starting NVDA.
+This option, enabled by default, ensures that the part of the add-on that connects to the remote desktop client is loaded in the Microsoft Remote Desktop client (mstsc) when starting NVDA.
 This is also required for VMware Horizon, Parallels RAS, Azure Virtual Desktop, etc.
-Changes made through this option will be automatically undone when exiting NVDA unless persistent client support is enabled.
+Changes made through this option will be automatically undone when exiting NVDA unless support for outgoing remote sessions is kept.
 
-### Enable Citrix Workspace Support
+### Enable Citrix Workspace support
 
-This option, enabled by default, ensures that the client portion of the add-on is loaded in the Citrix Workspace app when starting NVDA.
-Changes made through this option will be automatically undone when exiting NVDA unless persistent client support is enabled.
+This option, enabled by default, ensures that the part of the add-on that connects to the remote desktop client is loaded in the Citrix Workspace app when starting NVDA.
+Changes made through this option will be automatically undone when exiting NVDA unless support for outgoing remote sessions is kept.
 
 This option is available only under the following conditions:
 
@@ -139,7 +154,7 @@ This option is available only under the following conditions:
 
 ### Notify of connection changes with
 
-This combo box allows you to control notifications received when a remote system opens or closes the remote speech or braille connection.
+This combo box allows you to control notifications received when a remote computer opens or closes the remote speech or braille connection.
 You can choose between:
 
 * Off (No notifications)
@@ -147,9 +162,9 @@ You can choose between:
 * Sounds
 * Both messages and sounds
 
-### Incoming Speech Pitch Change Percentage
+### Pitch change for speech from the remote computer (percent)
 
-This client option shifts the pitch of speech rendered locally when it originates from a remote system, making remote and local speech audibly distinguishable.
+This option for outgoing remote sessions shifts the pitch of speech rendered locally when it originates from a remote computer, making remote and local speech audibly distinguishable.
 
 The value is a percentage between -100 and 100.
 Positive values raise pitch, negative values lower it.
@@ -157,6 +172,12 @@ A value of 0 disables the shift.
 The default is 10.
 
 The shift is applied only when the local synthesizer supports pitch commands; synthesizers without pitch support are unaffected.
+
+### Connection component log level and log
+
+The log level and the button to open the log belong to the component that connects NVDA to the remote desktop client.
+The log level is available for outgoing remote sessions on installed copies of NVDA; the button is available once the log exists.
+When [filing an issue][issues], the log can help to find the cause.
 
 ### Open diagnostics report
 
@@ -180,8 +201,8 @@ Explicitly allowing the RdPipe channel has not been tested; disabling the allow 
 
 ## Compatibility
 
-* NVDA servers and clients with RDAccess 2.0 or later, or with this add-on, work in both directions.
-* Braille input to servers running RDAccess 1.x is not supported.
+* The add-on on this computer and the counterpart on the remote computer, NVDA with this add-on or Orca with Orca Remote, must be at matching current versions.
+  RDAccess releases and earlier versions of this add-on are not compatible.
 * The Linux extensions are tested with Orca 51.1, Speech Dispatcher 0.12.1 and xrdp 0.10.6.1 on openSUSE Tumbleweed, using the Windows Remote Desktop client (mstsc) with NVDA 2026.3.
 
 ## Building
@@ -199,7 +220,7 @@ The unit tests need an NVDA source tree next to this repository (`../nvda/source
 uv run python -m unittest discover -s tests -t .
 ```
 
-The behavior of this add-on for Linux servers is described in [docs/linux-interoperability.md](docs/linux-interoperability.md).
+The behavior of this add-on with Orca on Linux is described in [docs/linux-interoperability.md](docs/linux-interoperability.md).
 
 ## External Components
 
