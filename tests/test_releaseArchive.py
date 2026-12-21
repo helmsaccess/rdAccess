@@ -22,7 +22,7 @@ class ReleaseArchiveTests(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as directory:
 			root = Path(directory)
 			version = builder.buildVars.addon_info["addon_version"]
-			filename = f'{builder.buildVars.addon_info["addon_name"]}-{version}.nvda-addon'
+			filename = f"{builder.buildVars.addon_info['addon_name']}-{version}.nvda-addon"
 			source = root / filename
 			with zipfile.ZipFile(source, "w", compression=zipfile.ZIP_STORED) as archive:
 				archive.writestr("manifest.ini", f"version = {version}\n")
