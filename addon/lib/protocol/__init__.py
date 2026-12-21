@@ -65,6 +65,11 @@ SETTING_ATTRIBUTE_PREFIX = "setting_"
 AttributeT = str
 MAX_LINE_BYTES = 256 * 1024
 MAX_SOFTWARE_LENGTH = 128
+# The remote side connects again and again while it is refused; the same
+# refusal is announced again only after this many seconds.
+REFUSAL_REPEAT_SECONDS = 300.0
+_announcedRefusals: dict[str, float] = {}
+_announcedRefusalsLock = threading.Lock()
 JSON_OBJECT_START = b"{"
 
 
@@ -637,6 +642,12 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 		)
 		template = updateThisComputer if newer else updateRemoteComputer
 		message = template.format(peer=peer, own=own)
+		now = time.monotonic()
+		with _announcedRefusalsLock:
+			last = _announcedRefusals.get(message)
+			if last is not None and now - last < REFUSAL_REPEAT_SECONDS:
+				return
+			_announcedRefusals[message] = now
 		queueHandler.queueFunction(queueHandler.eventQueue, ui.message, message)
 
 	def sendHello(self):

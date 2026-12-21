@@ -32,6 +32,7 @@ class ProtocolVersionTestCase(unittest.TestCase):
 		self.addCleanup(self.handler.terminate)
 		ui.messages.clear()
 		queueHandler.queuedFunctions.clear()
+		protocol._announcedRefusals.clear()
 
 	def shownMessages(self) -> list[str]:
 		queueHandler.pumpAll()
@@ -105,6 +106,7 @@ class TestHello(ProtocolVersionTestCase):
 		):
 			with self.subTest(first=first[:20]):
 				ui.messages.clear()
+				protocol._announcedRefusals.clear()
 				handler = Recorder()
 				self.addCleanup(handler.terminate)
 				handler._onReceive(first)
@@ -132,6 +134,7 @@ class TestHello(ProtocolVersionTestCase):
 		for software in (None, 5, "", "a\x07b", "x" * 129):
 			with self.subTest(software=software):
 				ui.messages.clear()
+				protocol._announcedRefusals.clear()
 				handler = Recorder()
 				self.addCleanup(handler.terminate)
 				handler._onReceive(

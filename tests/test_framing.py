@@ -99,10 +99,25 @@ class TestFirstByte(FramingTestCase):
 
 		ui.messages.clear()
 		queueHandler.queuedFunctions.clear()
+		protocol._announcedRefusals.clear()
 		self.handler._onReceive(b"S\x53\x00\x00\n")
 		queueHandler.pumpAll()
 		(message,) = ui.messages
 		self.assertIn("Update the add-on on the remote computer.", message)
+
+	def test_a_repeated_refusal_is_announced_once(self):
+		import queueHandler
+		import ui
+
+		ui.messages.clear()
+		queueHandler.queuedFunctions.clear()
+		protocol._announcedRefusals.clear()
+		for _ in range(3):
+			handler = SpeakCapture()
+			self.addCleanup(handler.terminate)
+			handler._onReceive(b"S\x53\x00\x00\n")
+		queueHandler.pumpAll()
+		self.assertEqual(1, len(ui.messages))
 
 	def test_only_the_first_byte_of_a_connection_is_checked(self):
 		self.handler._onReceive(b"{")
