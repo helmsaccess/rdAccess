@@ -26,9 +26,11 @@ from utils.security import isRunningOnSecureDesktop, post_sessionLockStateChange
 from winAPI.secureDesktop import post_secureDesktopStateChange
 
 from . import directoryChanges, handlers, settingsPanel
+from .sessionNotifications import SessionNotificationWindow
 from .synthDetect import SynthDetector
 
 addon: addonHandler.Addon = addonHandler.getCodeAddon()
+REMOTE_CONNECT_RESCAN_DELAY_MS = 1000
 
 if typing.TYPE_CHECKING:
 	from ...lib import (
@@ -53,6 +55,7 @@ CAPS_LOCK_PUSH_DELAY = 50
 
 class RDGlobalPlugin(globalPluginHandler.GlobalPlugin):
 	_synthDetector: SynthDetector | None = None
+	_sessionWindow: SessionNotificationWindow | None = None
 	_ioThread: ioThread.IoThread | None = None
 	_capsLockPushPending: bool = False
 
@@ -120,6 +123,10 @@ class RDGlobalPlugin(globalPluginHandler.GlobalPlugin):
 			post_sessionLockStateChanged.register(self._handleLockStateChanged)
 			post_secureDesktopStateChange.register(self._handlePossibleServerDisconnect)
 			inputCore.decide_executeGesture.register(self._detectCapsLockToggle)
+			try:
+				self._sessionWindow = SessionNotificationWindow(self._handleRemoteConnect)
+			except OSError:
+				log.error("Session notifications are unavailable", exc_info=True)
 
 	def initializeOperatingModeClient(self):
 		self._ioThread = ioThread.IoThread()
@@ -210,6 +217,9 @@ class RDGlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._handlers[fileName] = handler
 
 	def terminateOperatingModeServer(self):
+		if self._sessionWindow is not None:
+			self._sessionWindow.destroy()
+			self._sessionWindow = None
 		inputCore.decide_executeGesture.unregister(self._detectCapsLockToggle)
 		post_secureDesktopStateChange.unregister(self._handlePossibleServerDisconnect)
 		post_sessionLockStateChanged.unregister(self._handleLockStateChanged)
@@ -313,6 +323,10 @@ class RDGlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._handlePossibleServerDisconnect()
 		if not isNowLocked:
 			self._triggerBackgroundDetectRescan(force=True)
+
+	def _handleRemoteConnect(self):
+		# The client opens its channels shortly after the session is connected again.
+		wx.CallLater(REMOTE_CONNECT_RESCAN_DELAY_MS, self._triggerBackgroundDetectRescan, force=True)
 
 	def _handlePossibleServerDisconnect(self, **kwargs):  # noqa: ARG002
 		for remoteDriver in self._getActiveRemoteServerDrivers():
