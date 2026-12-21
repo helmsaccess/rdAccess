@@ -32,9 +32,12 @@ def fromGesture(
 			return BrailleAction("route", routingIndex)
 		return None
 	if scriptName == "braille_dots":
-		if type(dots) is not int or not 1 <= dots <= 255 or type(space) is not bool or space:
+		if type(dots) is not int or not 0 <= dots <= 255 or type(space) is not bool:
 			return None
-		return BrailleAction("dots", dots)
+		# Dots alone or the space key alone (dots 0); chords with space stay local.
+		if (dots and not space) or (not dots and space):
+			return BrailleAction("dots", dots)
+		return None
 	action = {
 		"braille_scrollBack": "pan_left",
 		"braille_scrollForward": "pan_right",
@@ -88,7 +91,7 @@ def toScript(action: object, argument: object, numCells: int) -> str:
 			raise ValueError("Routing cell out of range")
 		return "braille_routeTo"
 	if action == "dots":
-		if not 1 <= argument <= 255:
+		if not 0 <= argument <= 255:
 			raise ValueError("Braille dots out of range")
 		return "braille_dots"
 	if action == "key" and argument in KEY_SCRIPTS:

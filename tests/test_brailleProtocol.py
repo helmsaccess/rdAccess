@@ -235,12 +235,18 @@ class BrailleServerTests(unittest.TestCase):
 		self.assertEqual(protocol.braille.BrailleInputGesture.__mro__[0], type(route))
 		self.assertEqual(route.cellIndexes, [12])
 		self.assertEqual(dots.dots, 0b101)
+		self.assertFalse(dots.space)
+
+	def test_dots_zero_is_the_space_key(self):
+		self.receive(action="dots", argument=0)
+		((name, space),) = self.scripts
+		self.assertEqual("braille_dots", name)
+		self.assertEqual((0, True), (space.dots, space.space))
 
 	def test_invalid_actions_are_protocol_errors(self):
 		cases = (
 			{"action": "route", "argument": 40},
 			{"action": "route", "argument": -1},
-			{"action": "dots", "argument": 0},
 			{"action": "dots", "argument": 256},
 			{"action": "key", "argument": 2},
 			{"action": "pan_left", "argument": 1},

@@ -43,7 +43,7 @@ class OrcaBrailleActionTests(unittest.TestCase):
 	def test_dots_and_space_are_explicit_native_input(self):
 		self.assertEqual(BrailleAction("dots", 1), fromGesture("braille_dots", dots=1))
 		self.assertEqual(BrailleAction("dots", 255), fromGesture("braille_dots", dots=255))
-		self.assertIsNone(fromGesture("braille_dots", space=True))
+		self.assertEqual(BrailleAction("dots", 0), fromGesture("braille_dots", space=True))
 		self.assertIsNone(fromGesture("braille_dots"))
 		self.assertIsNone(fromGesture("braille_dots", dots=1, space=True))
 		self.assertIsNone(fromGesture("braille_dots", dots=256))

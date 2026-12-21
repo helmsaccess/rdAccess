@@ -148,6 +148,8 @@ class RemoteBrailleDisplayDriver(driver.RemoteDriver, nvdaCompat.BrailleDisplayD
 			scriptName,
 			routingIndex=argument if scriptName == "braille_routeTo" else None,
 			dots=argument if scriptName == "braille_dots" else 0,
+			# dots 0 is the space key alone.
+			space=scriptName == "braille_dots" and argument == 0,
 		)
 		script(gesture)
 
