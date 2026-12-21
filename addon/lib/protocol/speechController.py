@@ -49,7 +49,7 @@ class RemoteSpeechController:
 	def submit(
 		self,
 		owner: object,
-		utterance: int | None,
+		utterance: int,
 		start: Callable[[Callable[[], None]], None],
 		finished: Callable[[], None],
 	) -> SpeechRequest[SpeechWork]:

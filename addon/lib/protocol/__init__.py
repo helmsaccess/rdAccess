@@ -620,7 +620,7 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 
 	def requestRemoteAttribute(self, attribute: AttributeT):
 		if self._attributeValueProcessor.isAttributeRequestPending(attribute):
-			log.debugWarning(f"Not requesting remote attribute {attribute!r},, request already pending")
+			log.debugWarning(f"Not requesting remote attribute {attribute!r}, request already pending")
 			return
 		log.debug(f"Requesting remote attribute {attribute!r}")
 		self._attributeValueProcessor.setAttributeRequestPending(attribute)

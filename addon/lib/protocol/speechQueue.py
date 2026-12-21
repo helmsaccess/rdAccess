@@ -16,7 +16,7 @@ from dataclasses import dataclass
 @dataclass(frozen=True, eq=False)
 class SpeechRequest[PayloadT]:
 	owner: object
-	utterance: int | None
+	utterance: int
 	payload: PayloadT
 
 
@@ -42,7 +42,7 @@ class RemoteSpeechQueue[PayloadT]:
 		self._paused: list[object] = []
 		self.active: SpeechRequest[PayloadT] | None = None
 
-	def submit(self, owner: object, utterance: int | None, payload: PayloadT) -> SpeechRequest[PayloadT]:
+	def submit(self, owner: object, utterance: int, payload: PayloadT) -> SpeechRequest[PayloadT]:
 		if len(self._pending) >= self._maxPending:
 			raise BufferError("Remote speech queue is full")
 		request = SpeechRequest(owner, utterance, payload)

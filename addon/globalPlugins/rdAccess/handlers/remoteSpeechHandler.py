@@ -2,7 +2,6 @@
 # Copyright 2023 Leonard de Ruijter <alderuijter@gmail.com>
 # License: GNU General Public License version 2.0 or later
 
-import itertools
 import typing
 
 import characterProcessing
@@ -34,16 +33,11 @@ else:
 	speechAdapter = addon.loadModule("lib.speechAdapter")
 
 
-_connectionSerials = itertools.count(1)
-
-
 class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 	driverType = protocol.DriverType.SPEECH
 
 	def __init__(self, ioThread: IoThread, pipeName: str):
-		self._orcaSerial = next(_connectionSerials)
 		self._orcaVoices = orcaVoice.VoiceSelection()
-		log.debug("ORCA_REMOTE init %s", self._orcaSerial)
 		self._sessionReady = False
 		self._speechTerminated = False
 		self._utterances = protocol.utterances.SpeechUtterances()
@@ -68,7 +62,6 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 		super()._queueFunctionOnMainThread(whileConnected, *args, **kwargs)
 
 	def _markSessionReady(self):
-		log.debug("ORCA_REMOTE ready callback %s terminated=%s", self._orcaSerial, self._speechTerminated)
 		if self._speechTerminated:
 			return
 		# The server queries readiness on the I/O thread. Nothing is sent unsolicited,
@@ -77,11 +70,9 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 
 	@protocol.attributeSender("speechSessionReady")
 	def _outgoing_speechSessionReady(self) -> bool:
-		log.debug("ORCA_REMOTE readiness query %s value=%s", self._orcaSerial, self._sessionReady)
 		return self._sessionReady
 
 	def terminate(self):
-		log.debug("ORCA_REMOTE terminate %s", self._orcaSerial)
 		self._speechTerminated = True
 		self._sessionReady = False
 		synthDriverHandler.synthChanged.unregister(self._handleDriverChanged)
@@ -284,12 +275,11 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 
 	@protocol.commandHandler(protocol.RdMessageType.CANCEL)
 	def _command_cancel(self, utterance: int | None = None):
-		if utterance is not None and type(utterance) is not int:
-			raise protocol.ProtocolError("Invalid speech utterance identifier")
-		try:
-			protocol.utterances.SpeechUtterances.validate(utterance)
-		except ValueError as e:
-			raise protocol.ProtocolError("Invalid speech utterance identifier") from e
+		if utterance is not None:
+			try:
+				protocol.utterances.SpeechUtterances.validate(utterance)
+			except ValueError as e:
+				raise protocol.ProtocolError("Invalid speech utterance identifier") from e
 		self._queueFunctionOnMainThread(self._cancel, utterance, _immediate=True)
 
 	def _cancel(self, utterance: int | None = None):

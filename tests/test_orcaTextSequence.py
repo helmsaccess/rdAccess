@@ -75,7 +75,7 @@ class OrcaTextSequenceTests(unittest.TestCase):
 		self.speak = lambda remote, *args, **kwargs: self.output.append(
 			namespace["_prepareSpeechSequence"](remote, *args, **kwargs),
 		)
-		utterances = SimpleNamespace(active=None, bind=lambda cb: cb)
+		utterances = SimpleNamespace(active=None)
 
 		def begin(utterance):
 			self.begun.append(utterance)

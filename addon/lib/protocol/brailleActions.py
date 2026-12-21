@@ -59,7 +59,7 @@ def dimensions(columns: int, rows: int) -> list[int]:
 		raise ValueError("Invalid negative braille dimensions")
 	if columns == 0 or rows == 0:
 		return [0, 0]
-	if columns < 0 or not 0 < rows <= 16 or columns * rows > MAX_CELLS:
+	if not 0 < rows <= 16 or columns * rows > MAX_CELLS:
 		raise ValueError("Unsupported braille dimensions")
 	return [columns, rows]
 

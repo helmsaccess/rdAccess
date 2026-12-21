@@ -71,7 +71,7 @@ class NativeSpeechAdapter:
 	def submit(
 		self,
 		owner: object,
-		utterance: int | None,
+		utterance: int,
 		prepare: Callable[[], SpeechSequence],
 		onIndex: Callable[[int], None],
 	) -> None:
