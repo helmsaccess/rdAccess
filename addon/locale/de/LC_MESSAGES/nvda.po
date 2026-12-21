@@ -28,7 +28,7 @@ msgstr "Unterstützung der Braillezeile via Remote"
 #. Translators: Title of the diagnostics report dialog.
 #: addon/globalPlugins/rdAccess/diagnostics.py:129
 msgid "Remote session diagnostics"
-msgstr "Diagnose der Fernsitzungen"
+msgstr "Diagnose der Remotesitzungen"
 
 #. Translators: The title of the window showing the log of the component
 #. that connects NVDA to the remote desktop client.
@@ -60,7 +60,7 @@ msgstr "&Feststelltaste mit dem Remotecomputer synchronisieren"
 #. that apply when another computer connects to this computer.
 #: addon/globalPlugins/rdAccess/settingsPanel.py:66
 msgid "Incoming remote sessions"
-msgstr "Eingehende Fernsitzungen"
+msgstr "Eingehende Remotesitzungen"
 
 #. Translators: The label for a setting in the settings panel to let NVDA
 #. switch to the speech of the connecting computer whenever it offers it.
@@ -72,7 +72,7 @@ msgstr "Automatisch zur Remote-&Sprachausgabe wechseln, sobald verfügbar"
 #. that apply when this computer connects to a remote computer.
 #: addon/globalPlugins/rdAccess/settingsPanel.py:82
 msgid "Outgoing remote sessions"
-msgstr "Ausgehende Fernsitzungen"
+msgstr "Ausgehende Remotesitzungen"
 
 #: addon/globalPlugins/rdAccess/settingsPanel.py:91
 msgid ""
@@ -87,7 +87,7 @@ msgstr ""
 #: addon/globalPlugins/rdAccess/settingsPanel.py:100
 msgid "&Keep support for outgoing remote sessions after NVDA exits"
 msgstr ""
-"&Unterstützung für ausgehende Fernsitzungen nach dem Beenden von NVDA "
+"&Unterstützung für ausgehende Remotesitzungen nach dem Beenden von NVDA "
 "beibehalten"
 
 #. Translators: The label for a setting in the settings panel to enable
@@ -137,7 +137,7 @@ msgid ""
 "sessions."
 msgstr ""
 "Sie müssen die Erweiterung für mindestens eingehende oder ausgehende "
-"Fernsitzungen aktivieren."
+"Remotesitzungen aktivieren."
 
 #. Translators: The title of the message box
 #: addon/globalPlugins/rdAccess/settingsPanel.py:191
@@ -176,13 +176,13 @@ msgstr "Remote {} {}"
 #. Translators: A choice in the settings panel: another computer connects to this computer.
 #: addon/lib/configuration.py:29
 msgid "Incoming remote sessions (this computer is the remote computer)"
-msgstr "Eingehende Fernsitzungen (dieser Computer ist der Remotecomputer)"
+msgstr "Eingehende Remotesitzungen (dieser Computer ist der Remotecomputer)"
 
 #. Translators: A choice in the settings panel: this computer connects to another computer.
 #: addon/lib/configuration.py:31
 msgid "Outgoing remote sessions (this computer connects to a remote computer)"
 msgstr ""
-"Ausgehende Fernsitzungen (dieser Computer verbindet sich mit einem "
+"Ausgehende Remotesitzungen (dieser Computer verbindet sich mit einem "
 "Remotecomputer)"
 
 #. Translators: A choice in a combo box in the settings panel for connection notifications.
@@ -215,7 +215,7 @@ msgid ""
 "Remote session refused: {peer} on the remote computer and {own} on this "
 "computer do not work together. Update the add-on on this computer."
 msgstr ""
-"Fernsitzung abgelehnt: {peer} auf dem Remotecomputer und {own} auf diesem "
+"Remotesitzung abgelehnt: {peer} auf dem Remotecomputer und {own} auf diesem "
 "Computer passen nicht zusammen. Aktualisieren Sie die Erweiterung auf diesem "
 "Computer."
 
@@ -225,7 +225,7 @@ msgid ""
 "Remote session refused: {peer} on the remote computer and {own} on this "
 "computer do not work together. Update the add-on on the remote computer."
 msgstr ""
-"Fernsitzung abgelehnt: {peer} auf dem Remotecomputer und {own} auf diesem "
+"Remotesitzung abgelehnt: {peer} auf dem Remotecomputer und {own} auf diesem "
 "Computer passen nicht zusammen. Aktualisieren Sie die Erweiterung auf dem "
 "Remotecomputer."
 
@@ -260,7 +260,7 @@ msgid ""
 "Orca with the Orca Remote extension, in either direction. Both add-ons must "
 "be at matching current versions."
 msgstr ""
-"Fork von RDAccess von Leonard de Ruijter. Lässt NVDA in Fernsitzungen mit "
+"Fork von RDAccess von Leonard de Ruijter. Lässt NVDA in Remotesitzungen mit "
 "Microsoft Remotedesktop, Citrix Workspace, Parallels RAS und VMware Horizon "
 "sprechen und Braille ausgeben. Auf dem anderen Computer läuft NVDA mit "
 "dieser Erweiterung oder Orca mit der Erweiterung Orca Remote, in beide "
