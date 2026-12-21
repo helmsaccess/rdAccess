@@ -6,7 +6,7 @@ import bdDetect
 from utils.security import isRunningOnSecureDesktop
 
 from . import configuration
-from .protocol import DriverType
+from .protocol import DriverType, isRefused
 from .wtsVirtualChannel import getRemoteSessionMetrics
 
 
@@ -24,6 +24,7 @@ def bgScanRD(
 		operatingMode & configuration.OperatingMode.SERVER
 		and not isSecureDesktop
 		and getRemoteSessionMetrics() == 1
+		and not isRefused(driverType)
 	):
 		port = f"NVDA-{driverType.name}"
 		yield (

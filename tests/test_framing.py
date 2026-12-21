@@ -99,7 +99,7 @@ class TestFirstByte(FramingTestCase):
 
 		ui.messages.clear()
 		queueHandler.queuedFunctions.clear()
-		protocol._announcedRefusals.clear()
+		protocol.forgetRefusals()
 		self.handler._onReceive(b"S\x53\x00\x00\n")
 		queueHandler.pumpAll()
 		(message,) = ui.messages
@@ -111,7 +111,7 @@ class TestFirstByte(FramingTestCase):
 
 		ui.messages.clear()
 		queueHandler.queuedFunctions.clear()
-		protocol._announcedRefusals.clear()
+		protocol.forgetRefusals()
 		for _ in range(3):
 			handler = SpeakCapture()
 			self.addCleanup(handler.terminate)

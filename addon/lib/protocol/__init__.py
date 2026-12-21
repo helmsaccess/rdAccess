@@ -65,11 +65,32 @@ SETTING_ATTRIBUTE_PREFIX = "setting_"
 AttributeT = str
 MAX_LINE_BYTES = 256 * 1024
 MAX_SOFTWARE_LENGTH = 128
-# The remote side connects again and again while it is refused; the same
-# refusal is announced again only after this many seconds.
-REFUSAL_REPEAT_SECONDS = 300.0
+# A refused channel is not detected again for this many seconds, unless a client
+# connects to the session again; the same refusal is not announced again earlier.
+REFUSAL_SECONDS = 300.0
+_refusedChannels: dict[DriverType, float] = {}
 _announcedRefusals: dict[str, float] = {}
-_announcedRefusalsLock = threading.Lock()
+_refusalsLock = threading.Lock()
+
+
+def _isRecent(record: dict, key: object, now: float) -> bool:
+	last = record.get(key)
+	return last is not None and now - last < REFUSAL_SECONDS
+
+
+def isRefused(driverType: DriverType) -> bool:
+	"""Whether the remote side of this channel was refused as incompatible a short time ago."""
+	with _refusalsLock:
+		return _isRecent(_refusedChannels, driverType, time.monotonic())
+
+
+def forgetRefusals():
+	"""Detect and announce again, for instance after a client connected to the session."""
+	with _refusalsLock:
+		_refusedChannels.clear()
+		_announcedRefusals.clear()
+
+
 JSON_OBJECT_START = b"{"
 
 
@@ -522,6 +543,8 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 		# Never log the payload of an invalid message.
 		log.error(f"Protocol error on {self!r}: {reason}")
 		if incompatible is not None:
+			with _refusalsLock:
+				_refusedChannels[self.driverType] = time.monotonic()
 			self._reportIncompatiblePeer(incompatible.peerVersion, incompatible.peerSoftware)
 		self._disconnectOnProtocolError()
 
@@ -643,9 +666,8 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 		template = updateThisComputer if newer else updateRemoteComputer
 		message = template.format(peer=peer, own=own)
 		now = time.monotonic()
-		with _announcedRefusalsLock:
-			last = _announcedRefusals.get(message)
-			if last is not None and now - last < REFUSAL_REPEAT_SECONDS:
+		with _refusalsLock:
+			if _isRecent(_announcedRefusals, message, now):
 				return
 			_announcedRefusals[message] = now
 		queueHandler.queueFunction(queueHandler.eventQueue, ui.message, message)

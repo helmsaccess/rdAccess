@@ -327,6 +327,7 @@ class RDGlobalPlugin(globalPluginHandler.GlobalPlugin):
 			self._triggerBackgroundDetectRescan(force=True)
 
 	def _handleRemoteConnect(self):
+		protocol.forgetRefusals()
 		for delay in REMOTE_CONNECT_RESCAN_DELAYS_MS:
 			wx.CallLater(delay, self._triggerBackgroundDetectRescan, force=True)
 
