@@ -46,12 +46,12 @@ class SpeechClientTests(unittest.TestCase):
 		)
 		self.queued = []
 		self.played = []
-		from lib.protocol import orcaText
+		from lib.protocol import speechText
 
 		namespace = {
 			"Base": FakeHandlerBase,
 			"protocol": protocol,
-			"orcaText": orcaText,
+			"speechText": speechText,
 			"SpeechSequence": list,
 			"tones": SimpleNamespace(beep=lambda *a: self.played.append(("beep", a))),
 			"nvwave": SimpleNamespace(

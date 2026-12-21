@@ -49,7 +49,7 @@ class OrcaTextSequenceTests(unittest.TestCase):
 				),
 			),
 			"keyLabels": SimpleNamespace(localizedKeyLabels={"control": "Steuerung", "delete": "Entfernen"}),
-			"orcaText": SimpleNamespace(keyParts=lambda value: tuple(value.split("_"))),
+			"speechText": SimpleNamespace(keyParts=lambda value: tuple(value.split("_"))),
 			"SpeechSequence": list,
 			"LangChangeCommand": Language,
 			"CharacterModeCommand": CharacterMode,
@@ -162,7 +162,7 @@ class OrcaTextSequenceTests(unittest.TestCase):
 
 	def test_default_voice_flag_restores_before_speaking(self):
 		selected = []
-		self.remote._selectOrcaVoice = lambda voice: selected.append(voice) or True
+		self.remote._selectVoice = lambda voice: selected.append(voice) or True
 		self.speak(self.remote, ["local default"], 13, voiceDefault=True)
 		self.assertEqual([None], selected)
 		self.assertEqual([["local default"]], self.output)
@@ -184,7 +184,7 @@ class OrcaTextSequenceTests(unittest.TestCase):
 		self.assertEqual([], self.output)
 
 	def test_unavailable_voice_rejects_before_beginning_request(self):
-		self.remote._selectOrcaVoice = lambda _voice: False
+		self.remote._selectVoice = lambda _voice: False
 		with self.assertRaises(ValueError):
 			self.speak(self.remote, ["fixed probe"], 42, voice="missing")
 		self.assertEqual([], self.begun)
@@ -194,7 +194,7 @@ class OrcaTextSequenceTests(unittest.TestCase):
 class OrcaCommandValidationTests(unittest.TestCase):
 	def test_invalid_key_never_enters_main_thread_queue(self):
 		from lib import protocol
-		from lib.protocol import orcaText
+		from lib.protocol import speechText
 
 		path = (
 			Path(__file__).resolve().parents[1]
@@ -208,7 +208,7 @@ class OrcaCommandValidationTests(unittest.TestCase):
 		method.decorator_list = []
 		namespace = {
 			"SpeechSequence": list,
-			"orcaText": orcaText,
+			"speechText": speechText,
 			"protocol": protocol,
 		}
 		exec(compile(ast.Module(body=[method], type_ignores=[]), str(path), "exec"), namespace)  # noqa: S102
@@ -251,7 +251,7 @@ class OrcaVoiceSelectionTests(unittest.TestCase):
 		tree = ast.parse(path.read_text())
 		cls = next(node for node in tree.body if isinstance(node, ast.ClassDef))
 		method = next(
-			node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "_selectOrcaVoice"
+			node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "_selectVoice"
 		)
 		allowed = [False]
 		namespace = {
@@ -260,9 +260,9 @@ class OrcaVoiceSelectionTests(unittest.TestCase):
 		}
 		exec(compile(ast.Module(body=[method], type_ignores=[]), str(path), "exec"), namespace)  # noqa: S102
 		driver = SimpleNamespace(voice="old", availableVoices={"new": object()})
-		from lib.protocol.orcaVoice import VoiceSelection
+		from lib.protocol.voiceSelection import VoiceSelection
 
-		remote = SimpleNamespace(_driver=driver, _orcaVoices=VoiceSelection())
+		remote = SimpleNamespace(_driver=driver, _voiceSelection=VoiceSelection())
 		select = namespace[method.name]
 		self.assertFalse(select(remote, "new"))
 		self.assertEqual("old", driver.voice)

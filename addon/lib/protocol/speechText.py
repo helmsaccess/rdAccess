@@ -1,7 +1,7 @@
 # RD Access Orca Mod, a fork of RDAccess by Leonard de Ruijter
 # Copyright 2026 Emanuel Helms <emanuel@helmsaccess.de>
 # License: GNU General Public License version 2.0 or later
-"""Primitive, optional text-processing metadata from a Linux speech server."""
+"""Primitive, optional text-processing metadata from a speech server."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ def punctuation(value: object) -> str | None:
 	if value is None:
 		return None
 	if type(value) is not str or value not in ("none", "some", "most", "all"):
-		raise ValueError("Invalid Orca punctuation mode")
+		raise ValueError("Invalid punctuation mode")
 	return value
 
 
@@ -46,9 +46,9 @@ _MODIFIERS = frozenset(("alt", "control", "hyper", "meta", "shift", "super"))
 def keyParts(value: object) -> tuple[str, ...]:
 	"""Map only explicit SSIP key tokens; never interpret names as gestures/code."""
 	if not isinstance(value, str) or not value or len(value) > 128:
-		raise ValueError("Invalid Orca key name")
+		raise ValueError("Invalid key name")
 	if any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in value):
-		raise ValueError("Control character in Orca key name")
+		raise ValueError("Control character in key name")
 	parts = value.split("_")
 	if len(parts) > 7 or any(part not in _MODIFIERS for part in parts[:-1]) or not parts[-1]:
 		# Unknown application-specific names remain a single literal label.

@@ -21,14 +21,14 @@ from ._remoteHandler import RemoteHandler
 
 if typing.TYPE_CHECKING:
 	from ....lib import configuration, protocol, speechAdapter
-	from ....lib.protocol import orcaText, orcaVoice
+	from ....lib.protocol import speechText, voiceSelection
 else:
 	import addonHandler
 
 	addon: addonHandler.Addon = addonHandler.getCodeAddon()
 	configuration = addon.loadModule("lib.configuration")
-	orcaText = addon.loadModule("lib.protocol.orcaText")
-	orcaVoice = addon.loadModule("lib.protocol.orcaVoice")
+	speechText = addon.loadModule("lib.protocol.speechText")
+	voiceSelection = addon.loadModule("lib.protocol.voiceSelection")
 	protocol = addon.loadModule("lib.protocol")
 	speechAdapter = addon.loadModule("lib.speechAdapter")
 
@@ -37,7 +37,7 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 	driverType = protocol.DriverType.SPEECH
 
 	def __init__(self, ioThread: IoThread, pipeName: str):
-		self._orcaVoices = orcaVoice.VoiceSelection()
+		self._voiceSelection = voiceSelection.VoiceSelection()
 		self._sessionReady = False
 		self._speechTerminated = False
 		self._utterances = protocol.utterances.SpeechUtterances()
@@ -135,12 +135,12 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 			raise protocol.ProtocolError("Invalid speech utterance identifier")
 		try:
 			protocol.utterances.SpeechUtterances.validate(utterance)
-			punctuationLevel = orcaText.punctuation(punctuation)
+			punctuationLevel = speechText.punctuation(punctuation)
 			if kind == "key":
 				# Reject malformed labels on the protocol thread, before scheduling speech.
 				for item in sequence:
 					if isinstance(item, str):
-						orcaText.keyParts(item)
+						speechText.keyParts(item)
 		except ValueError as e:
 			raise protocol.ProtocolError("Invalid speech field") from e
 		self._queueFunctionOnMainThread(
@@ -199,8 +199,8 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 		voice: str | None = None,
 		voiceDefault: bool = False,
 	) -> SpeechSequence:
-		if (voice is not None or voiceDefault) and not self._selectOrcaVoice(voice):
-			raise ValueError("Requested Orca voice is unavailable")
+		if (voice is not None or voiceDefault) and not self._selectVoice(voice):
+			raise ValueError("Requested voice is unavailable")
 		if punctuation is not None or key or character:
 			level = getattr(characterProcessing.SymbolLevel, (punctuation or "none").upper())
 			defaultLanguage = (
@@ -226,7 +226,7 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 					continue
 				if isinstance(item, str) and key:
 					labels = []
-					for part in orcaText.keyParts(item):
+					for part in speechText.keyParts(item):
 						if len(part) == 1:
 							labels.append(characterProcessing.processSpeechSymbol(language, part))
 						else:
@@ -256,11 +256,13 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 			sequence = [PitchCommand(offset=pitchChange), *sequence, PitchCommand()]
 		return sequence
 
-	def _selectOrcaVoice(self, voice: str | None) -> bool:
+	def _selectVoice(self, voice: str | None) -> bool:
 		try:
-			return self._orcaVoices.select(self._driver, voice, configuration.getDriverSettingsManagement())
+			return self._voiceSelection.select(
+				self._driver, voice, configuration.getDriverSettingsManagement()
+			)
 		except Exception:
-			log.warning("Orca voice selection failed")
+			log.warning("Voice selection failed")
 			return False
 
 	def _sendIndex(self, index: int, utterance: int):

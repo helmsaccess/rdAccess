@@ -1,7 +1,7 @@
 # RD Access Orca Mod, a fork of RDAccess by Leonard de Ruijter
 # Copyright 2026 Emanuel Helms <emanuel@helmsaccess.de>
 # License: GNU General Public License version 2.0 or later
-"""Conditional ownership of voice changes made by one Orca connection."""
+"""Conditional ownership of voice changes made by one remote connection."""
 
 from __future__ import annotations
 

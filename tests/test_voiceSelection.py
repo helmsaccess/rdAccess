@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 from types import SimpleNamespace
 
-from lib.protocol.orcaVoice import VoiceSelection
+from lib.protocol.voiceSelection import VoiceSelection
 
 
 class VoiceSelectionTests(unittest.TestCase):
