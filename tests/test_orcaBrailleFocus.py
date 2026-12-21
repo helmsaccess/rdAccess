@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 
-class OrcaBrailleFocusTests(unittest.TestCase):
+class BrailleFocusTests(unittest.TestCase):
 	def setUp(self):
 		path = (
 			Path(__file__).resolve().parents[1]
@@ -30,7 +30,6 @@ class OrcaBrailleFocusTests(unittest.TestCase):
 		self.remote = SimpleNamespace(
 			_brailleTerminated=False,
 			invalidateCache=lambda: None,
-			_attributeValueProcessor=SimpleNamespace(getValue=lambda *_args, **_kwargs: True),
 			_queuedWriteLock=threading.Lock(),
 			_queuedWrite=[1, 2, 3, 4],
 			hasFocus=True,
@@ -67,16 +66,9 @@ class OrcaBrailleFocusTests(unittest.TestCase):
 		self.assertEqual([], self.writes)
 		self.assertIsNone(self.remote._queuedWrite)
 
-	def test_windows_peer_keeps_consuming_queue(self):
-		self.remote._attributeValueProcessor.getValue = lambda *_args, **_kwargs: False
-		self.perform(self.remote)
-		self.perform(self.remote)
-		self.assertEqual([[1, 2, 3, 4]], self.writes)
-		self.assertIsNone(self.remote._queuedWrite)
 
-
-class OrcaDisplayReplacementTests(unittest.TestCase):
-	def test_only_orca_replays_cached_cells_after_driver_replacement(self):
+class DisplayReplacementTests(unittest.TestCase):
+	def test_cached_cells_are_replayed_after_driver_replacement(self):
 		path = (
 			Path(__file__).resolve().parents[1]
 			/ "addon/globalPlugins/rdAccess/handlers/remoteBrailleHandler.py"
@@ -102,18 +94,11 @@ class OrcaDisplayReplacementTests(unittest.TestCase):
 		}
 		tree = ast.fix_missing_locations(ast.Module(body=[stub], type_ignores=[]))
 		exec(compile(tree, str(path), "exec"), namespace)  # noqa: S102
-		for orca in (False, True):
-			queued = []
-			remote = namespace["Handler"]()
-			remote._handleDisplayDimensionChanges = lambda: None
-			remote._attributeSenderStore = lambda *_args, **_kwargs: None
-			remote._attributeValueProcessor = SimpleNamespace(
-				getValue=lambda *_args, flag=orca, **_kwargs: flag
-			)
-			remote._performLocalWriteCells = object()
-			remote._queueFunctionOnMainThread = lambda *args, target=queued, **kwargs: target.append((
-				args,
-				kwargs,
-			))
-			remote._handleDriverChanged(SimpleNamespace(gestureMap=object()))
-			self.assertEqual([((remote._performLocalWriteCells,), {})] if orca else [], queued)
+		queued = []
+		remote = namespace["Handler"]()
+		remote._handleDisplayDimensionChanges = lambda: None
+		remote._attributeSenderStore = lambda *_args, **_kwargs: None
+		remote._performLocalWriteCells = object()
+		remote._queueFunctionOnMainThread = lambda *args, **kwargs: queued.append((args, kwargs))
+		remote._handleDriverChanged(SimpleNamespace(gestureMap=object()))
+		self.assertEqual([((remote._performLocalWriteCells,), {})], queued)

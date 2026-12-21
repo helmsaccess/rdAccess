@@ -44,7 +44,7 @@ class BrailleLifecycleTests(unittest.TestCase):
 		base = type(
 			"Root",
 			(),
-			{"terminate": lambda self: (setattr(self, "closed", True), setattr(self, "orca", False))},
+			{"terminate": lambda self: setattr(self, "closed", True)},
 		)
 		tree = ast.Module(
 			body=[
@@ -69,7 +69,7 @@ class BrailleLifecycleTests(unittest.TestCase):
 			"Root": base,
 			"typing": typing,
 			"braille": SimpleNamespace(
-				handler=SimpleNamespace(enabled=False, displaySize=4, _writeCells=self.effects.append)
+				handler=SimpleNamespace(enabled=False, displaySize=4, _writeCells=self.effects.append),
 			),
 			"inputCore": SimpleNamespace(decide_executeGesture=SimpleNamespace(unregister=lambda _cb: None)),
 			"postBrailleViewerToolToggledAction": SimpleNamespace(unregister=lambda _cb: None),
@@ -89,10 +89,8 @@ class BrailleLifecycleTests(unittest.TestCase):
 		handler._brailleTerminated = False
 		handler._queuedWriteLock = threading.Lock()
 		handler._queuedWrite = [1, 2, 3, 4]
-		handler.orca = True
 		handler.hasFocus = True
 		handler.invalidateCache = lambda: None
-		handler._attributeValueProcessor = SimpleNamespace(getValue=lambda *_args, **_kwargs: handler.orca)
 		for name in (
 			"_handleExecuteGesture",
 			"_handleDisplayDimensionChanges",
@@ -140,15 +138,7 @@ class BrailleLifecycleTests(unittest.TestCase):
 		self.drain()
 		self.assertEqual([], self.effects)
 
-	def test_live_windows_peer_consumes_cells(self):
-		handler = self.handler()
-		handler.orca = False
-		handler._queueFunctionOnMainThread(handler._performLocalWriteCells)
-		self.drain()
-		self.assertEqual([[1, 2, 3, 4]], self.effects)
-		self.assertIsNone(handler._queuedWrite)
-
-	def test_live_orca_peer_retains_cells_for_focus_return(self):
+	def test_live_peer_retains_cells_for_focus_return(self):
 		handler = self.handler()
 		handler._queueFunctionOnMainThread(handler._performLocalWriteCells)
 		self.drain()

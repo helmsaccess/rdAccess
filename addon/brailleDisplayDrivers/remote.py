@@ -29,7 +29,7 @@ class RemoteBrailleDisplayDriver(driver.RemoteDriver, nvdaCompat.BrailleDisplayD
 	driverType = protocol.DriverType.BRAILLE
 	_attributesToPreRequestOnInit = frozenset(
 		driver.RemoteDriver._attributesToPreRequestOnInit.union({
-			protocol.BrailleAttribute.NUM_CELLS,
+			protocol.BrailleAttribute.DISPLAY_DIMENSIONS,
 		}),
 	)
 
@@ -54,27 +54,27 @@ class RemoteBrailleDisplayDriver(driver.RemoteDriver, nvdaCompat.BrailleDisplayD
 			assert braille.handler is not None
 			braille.handler.handleDisplayUnavailable()
 
-	_incoming_numCells = protocol.AttributeReceiver(protocol.BrailleAttribute.NUM_CELLS, defaultValue=0)
+	@protocol.attributeReceiver(protocol.BrailleAttribute.DISPLAY_DIMENSIONS, defaultValue=[0, 0])
+	def _incoming_displayDimensions(self, value: object) -> list[int]:
+		if not isinstance(value, list) or len(value) != 2:
+			raise ValueError("Invalid display dimensions")
+		return protocol.brailleActions.dimensions(*value)
+
+	def _getDisplayDimensions(self) -> list[int]:
+		return self._getRemoteAttributeValueWithFallback(protocol.BrailleAttribute.DISPLAY_DIMENSIONS)
 
 	def _get_numCells(self) -> int:
-		if (value := self.numRows * self.numCols) == 0:
-			value = self._getRemoteAttributeValueWithFallback(protocol.BrailleAttribute.NUM_CELLS)
-		return value
-
-	_incoming_numRows = protocol.AttributeReceiver(protocol.BrailleAttribute.NUM_ROWS, defaultValue=1)
+		numCols, numRows = self._getDisplayDimensions()
+		return numCols * numRows
 
 	def _get_numRows(self) -> int:
-		return self._getRemoteAttributeValueWithFallback(protocol.BrailleAttribute.NUM_ROWS)
-
-	_incoming_numCols = protocol.AttributeReceiver(protocol.BrailleAttribute.NUM_COLS, defaultValue=0)
+		return self._getDisplayDimensions()[1] or 1
 
 	def _get_numCols(self) -> int:
-		return self._getRemoteAttributeValueWithFallback(protocol.BrailleAttribute.NUM_COLS)
+		return self._getDisplayDimensions()[0]
 
-	@_incoming_numCells.updateCallback
-	@_incoming_numRows.updateCallback
-	@_incoming_numCols.updateCallback
-	def _updateCallback_displayDimensions(self, _attribute: protocol.AttributeT, _value: int):
+	@_incoming_displayDimensions.updateCallback
+	def _updateCallback_displayDimensions(self, _attribute: protocol.AttributeT, _value: list[int]):
 		self._queueFunctionOnMainThread(self._handleDisplayDimensionsChanged)
 
 	def _handleDisplayDimensionsChanged(self):
@@ -84,6 +84,10 @@ class RemoteBrailleDisplayDriver(driver.RemoteDriver, nvdaCompat.BrailleDisplayD
 		self.invalidateCache()
 		braille.handler.invalidateCache()
 		braille.handler.initialDisplay()
+
+	@protocol.attributeSender(protocol.BrailleAttribute.BRAILLE_INPUT_FORMS)
+	def _outgoing_brailleInputForms(self) -> list[str]:
+		return ["action", "gesture"]
 
 	_incoming_gestureMapUpdate = protocol.AttributeReceiver(protocol.BrailleAttribute.GESTURE_MAP)
 
@@ -95,13 +99,57 @@ class RemoteBrailleDisplayDriver(driver.RemoteDriver, nvdaCompat.BrailleDisplayD
 		return self._getRemoteAttributeValueWithFallback(protocol.BrailleAttribute.GESTURE_MAP)
 
 	@protocol.commandHandler(protocol.RdMessageType.BRAILLE_INPUT)
-	def _command_brailleInput(self, **kwargs):
-		gesture = protocol.braille.BrailleInputGesture(**kwargs)
+	def _command_brailleInput(
+		self,
+		gesture: dict | None = None,
+		action: str | None = None,
+		argument: int | None = None,
+	):
+		if gesture is not None and action is None and argument is None:
+			self._executeGesture(gesture)
+		elif gesture is None and action is not None and argument is not None:
+			self._executeAction(action, argument)
+		else:
+			raise protocol.ProtocolError("braille_input needs either a gesture or an action")
+
+	def _executeGesture(self, fields: dict):
+		if not isinstance(fields, dict) or set(fields) != set(protocol.braille.GESTURE_FIELDS):
+			raise protocol.ProtocolError("Invalid braille gesture fields")
+		if not (
+			isinstance(fields["source"], str)
+			and isinstance(fields["id"], str)
+			and (fields["routingIndex"] is None or type(fields["routingIndex"]) is int)
+			and (fields["model"] is None or isinstance(fields["model"], str))
+			and type(fields["dots"]) is int
+			and 0 <= fields["dots"] <= 255
+			and type(fields["space"]) is bool
+		):
+			raise protocol.ProtocolError("Invalid braille gesture fields")
+		gesture = protocol.braille.BrailleInputGesture(**fields)
 		assert inputCore.manager is not None
 		try:
 			inputCore.manager.executeGesture(gesture)
 		except inputCore.NoInputGestureAction:
 			log.error("Unexpected NoInputGestureAction", exc_info=True)
+
+	def _executeAction(self, action: str, argument: int):
+		try:
+			scriptName = protocol.brailleActions.toScript(action, argument, self.numCells)
+		except ValueError as e:
+			raise protocol.ProtocolError("Invalid braille action") from e
+		self._queueFunctionOnMainThread(self._runScript, scriptName, argument)
+
+	def _runScript(self, scriptName: str, argument: int):
+		import globalCommands
+
+		script = getattr(globalCommands.commands, f"script_{scriptName}")
+		gesture = protocol.braille.BrailleInputGesture(
+			"remote",
+			scriptName,
+			routingIndex=argument if scriptName == "braille_routeTo" else None,
+			dots=argument if scriptName == "braille_dots" else 0,
+		)
+		script(gesture)
 
 	def display(self, cells: list[int]):
 		# cells will already be padded up to numCells.

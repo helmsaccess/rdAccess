@@ -1,7 +1,7 @@
 # RD Access Orca Mod, a fork of RDAccess by Leonard de Ruijter
 # Copyright 2026 Emanuel Helms <emanuel@helmsaccess.de>
 # License: GNU General Public License version 2.0 or later
-"""Optional semantic input for Orca; ordinary NVDA peers keep raw gestures."""
+"""Semantic braille input actions, the action form of the braille_input message."""
 
 from __future__ import annotations
 
@@ -32,11 +32,9 @@ def fromGesture(
 			return BrailleAction("route", routingIndex)
 		return None
 	if scriptName == "braille_dots":
-		if type(dots) is not int or not 0 <= dots <= 255 or type(space) is not bool:
+		if type(dots) is not int or not 1 <= dots <= 255 or type(space) is not bool or space:
 			return None
-		if (dots and not space) or (not dots and space):
-			return BrailleAction("dots", dots)
-		return None
+		return BrailleAction("dots", dots)
 	action = {
 		"braille_scrollBack": "pan_left",
 		"braille_scrollForward": "pan_right",
@@ -51,7 +49,7 @@ def fromGesture(
 
 
 def dimensions(columns: int, rows: int) -> list[int]:
-	"""One coherent native display snapshot, independent of legacy attributes."""
+	"""Validate a display size and encode it as the displayDimensions value [columns, rows]."""
 	if type(columns) is not int or type(rows) is not int:
 		raise ValueError("Invalid braille dimension types")
 	if columns < 0 or rows < 0:
@@ -59,5 +57,40 @@ def dimensions(columns: int, rows: int) -> list[int]:
 	if columns == 0 or rows == 0:
 		return [0, 0]
 	if columns < 0 or not 0 < rows <= 16 or columns * rows > MAX_CELLS:
-		raise ValueError("Unsupported Orca braille dimensions")
+		raise ValueError("Unsupported braille dimensions")
 	return [columns, rows]
+
+
+# Script of the local NVDA that implements an action without an argument.
+ACTION_SCRIPTS = {
+	"pan_left": "braille_scrollBack",
+	"pan_right": "braille_scrollForward",
+	"line_up": "braille_previousLine",
+	"line_down": "braille_nextLine",
+	"focus": "braille_toFocus",
+}
+KEY_SCRIPTS = {1: "braille_enter", 3: "braille_eraseLastCell"}
+
+
+def toScript(action: object, argument: object, numCells: int) -> str:
+	"""Return the NVDA script name implementing a received action.
+
+	Raises ValueError when the action or its argument is invalid.
+	"""
+	if type(action) is not str or type(argument) is not int:
+		raise ValueError("Invalid braille action")
+	if action in ACTION_SCRIPTS:
+		if argument != 0:
+			raise ValueError("Unexpected argument for braille action")
+		return ACTION_SCRIPTS[action]
+	if action == "route":
+		if not 0 <= argument < min(numCells, MAX_CELLS):
+			raise ValueError("Routing cell out of range")
+		return "braille_routeTo"
+	if action == "dots":
+		if not 1 <= argument <= 255:
+			raise ValueError("Braille dots out of range")
+		return "braille_dots"
+	if action == "key" and argument in KEY_SCRIPTS:
+		return KEY_SCRIPTS[argument]
+	raise ValueError("Unknown braille action")
