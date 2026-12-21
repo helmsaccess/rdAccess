@@ -72,10 +72,13 @@ class RemoteDriver(protocol.RemoteProtocolHandler, driverHandler.Driver):
 		for _portType, _portId, port, _portInfo in self._getTryPorts(port):  # noqa: B020
 			self._markPreRequestedAttributesPending()
 			try:
-				self._dev = wtsVirtualChannel.WTSVirtualChannel(
-					port,
-					onReceive=self._onReceive,
-					onReadError=self._onReadError,
+				# The XON of the other side can arrive before the constructor returns.
+				self._attachDevice(
+					wtsVirtualChannel.WTSVirtualChannel(
+						port,
+						onReceive=self._onReceive,
+						onReadError=self._onReadError,
+					),
 				)
 			except OSError:
 				log.debugWarning("", exc_info=True)

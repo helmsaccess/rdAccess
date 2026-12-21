@@ -214,3 +214,20 @@ class TestSendHello(unittest.TestCase):
 				self.assertFalse(hasattr(protocol.RemoteProtocolHandler, name))
 		self.assertFalse(hasattr(protocol, "legacy"))
 		self.assertNotIn("PING", protocol.RdMessageType.__members__)
+
+
+class TestSendingBeforeTheDeviceIsOpen(unittest.TestCase):
+	def test_hello_sent_before_the_device_exists_goes_out_first(self):
+		from tests._fakes import FakeIo
+
+		handler = Recorder()
+		self.addCleanup(handler.terminate)
+		del handler._dev
+		# A XON can be handled while the device is still being opened.
+		handler.sendHello()
+		handler.requestRemoteAttribute(protocol.SpeechAttribute.LANGUAGE)
+		dev = FakeIo()
+		handler._attachDevice(dev)
+		handler.sendMessage(protocol.RdMessageType.CANCEL)
+		types = [json.loads(line)["type"] for line in dev.writes]
+		self.assertEqual(["protocol_version", "attribute_request", "cancel"], types)

@@ -475,6 +475,9 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 	_peerSoftwareText: str | None = None
 	_protocolFailed: bool = False
 	_firstByteChecked: bool = False
+	# Messages sent before the device exists, such as the hello in answer to a XON
+	# that arrives while the device is still being opened.
+	_pendingWrites: list[bytes] | None = None
 
 	def __new__(cls, *args, **kwargs):
 		self = super().__new__(cls, *args, **kwargs)
@@ -691,7 +694,21 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 		# channels give no message atomicity, so writes from concurrent threads
 		# (main thread, IO thread, braille background thread) must be serialized.
 		with self._sendLock:
-			self._dev.write(data)
+			dev = getattr(self, "_dev", None)
+			if dev is None:
+				if self._pendingWrites is None:
+					self._pendingWrites = []
+				self._pendingWrites.append(data)
+				return
+			dev.write(data)
+
+	def _attachDevice(self, dev: IoTypeT):
+		"""Use ``dev`` from now on and send what was sent before it was opened, in order."""
+		with self._sendLock:
+			self._dev = dev
+			pending, self._pendingWrites = self._pendingWrites or [], None
+			for data in pending:
+				dev.write(data)
 
 	def setRemoteAttribute(self, attribute: AttributeT, value: Any):
 		log.debug(f"Setting remote attribute {attribute!r} to value {value!r}")
