@@ -30,7 +30,9 @@ from .sessionNotifications import SessionNotificationWindow
 from .synthDetect import SynthDetector
 
 addon: addonHandler.Addon = addonHandler.getCodeAddon()
-REMOTE_CONNECT_RESCAN_DELAY_MS = 1000
+# The client opens its channels shortly after the session is connected again; a slow
+# client is still found by the later attempts.
+REMOTE_CONNECT_RESCAN_DELAYS_MS = (1000, 5000, 15000)
 
 if typing.TYPE_CHECKING:
 	from ...lib import (
@@ -325,8 +327,8 @@ class RDGlobalPlugin(globalPluginHandler.GlobalPlugin):
 			self._triggerBackgroundDetectRescan(force=True)
 
 	def _handleRemoteConnect(self):
-		# The client opens its channels shortly after the session is connected again.
-		wx.CallLater(REMOTE_CONNECT_RESCAN_DELAY_MS, self._triggerBackgroundDetectRescan, force=True)
+		for delay in REMOTE_CONNECT_RESCAN_DELAYS_MS:
+			wx.CallLater(delay, self._triggerBackgroundDetectRescan, force=True)
 
 	def _handlePossibleServerDisconnect(self, **kwargs):  # noqa: ARG002
 		for remoteDriver in self._getActiveRemoteServerDrivers():
