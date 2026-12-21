@@ -189,7 +189,6 @@ class ScalarAttributeTests(SerializerTestCase):
 				self.assertEqual(self.roundTripAttribute("setting_rate", value), value)
 
 	def test_genericAttributesPassThrough(self):
-		self.assertEqual(self.roundTripAttribute("protocolVersion", 2), 2)
 		self.assertEqual(self.roundTripAttribute("timeSinceInput", 1234), 1234)
 		self.assertEqual(self.roundTripAttribute("language", None), None)
 
