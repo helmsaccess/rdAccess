@@ -213,7 +213,7 @@ Explicitly allowing the RdPipe channel has not been tested; disabling the allow 
 
 ## Compatibility
 
-* The add-on on this computer and the counterpart on the remote computer, NVDA with this add-on or Orca with Orca Remote, must be at matching current versions: this release works with Orca Remote 0.4.0.
+* The add-on on this computer and the counterpart on the remote computer, NVDA with this add-on or Orca with Orca Remote, must be at matching current versions: this release works with Orca Remote 0.5.0.
   Update both sides together. RDAccess releases and earlier versions of this add-on are not compatible.
 * A refused remote side is announced once; the same refusal is announced again after five minutes at the earliest.
   As the remote computer, NVDA does not try a refused channel again during that time unless a client connects to the session again.

@@ -106,7 +106,7 @@ Die Einstellungen stehen in NVDAs Einstellungsdialog unter der Kategorie „Zug�
 
 ## Kompatibilität
 
-* Die Erweiterung auf diesem Computer und die Gegenstelle auf dem Remotecomputer, NVDA mit diesem Add-on oder Orca mit Orca Remote, müssen in zueinander passenden aktuellen Versionen installiert sein: Diese Version arbeitet mit Orca Remote 0.4.0. Beide Seiten zusammen aktualisieren. RDAccess und frühere Versionen dieses Add-ons sind nicht kompatibel.
+* Die Erweiterung auf diesem Computer und die Gegenstelle auf dem Remotecomputer, NVDA mit diesem Add-on oder Orca mit Orca Remote, müssen in zueinander passenden aktuellen Versionen installiert sein: Diese Version arbeitet mit Orca Remote 0.5.0. Beide Seiten zusammen aktualisieren. RDAccess und frühere Versionen dieses Add-ons sind nicht kompatibel.
 * Eine abgelehnte Gegenstelle wird einmal gemeldet, dieselbe Ablehnung frühestens nach fünf Minuten erneut. Als Remotecomputer versucht NVDA einen abgelehnten Kanal so lange nicht erneut, außer ein Client verbindet sich wieder mit der Sitzung.
 * Die Linux-Erweiterungen sind mit Orca 51.1, Speech Dispatcher 0.12.1 und xrdp 0.10.6.1 unter openSUSE Tumbleweed geprüft, über den Windows-Remotedesktop-Client (mstsc) mit NVDA 2026.3.
 
