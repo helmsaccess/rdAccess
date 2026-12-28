@@ -233,7 +233,8 @@ uv run python tools/build-release.py
 ```
 
 It writes `dist/rdAccessOrcaMod-<version>.nvda-addon` and `dist/SHA256SUMS`.
-The unit tests need an NVDA source tree next to this repository (`../nvda/source`):
+The unit tests need an NVDA source tree next to this repository (`../nvda/source`).
+One test compares the names the add-on takes from NVDA with the oldest supported NVDA release; it needs that release's source in `../nvda-minimum/source` (or `NVDA_MINIMUM_SOURCE`) and is skipped without it:
 
 ```sh
 uv run python -m unittest discover -s tests -t .

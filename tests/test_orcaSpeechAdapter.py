@@ -29,7 +29,6 @@ class AdapterFixture:
 		self.changed = Action()
 		self.indexReached = Action()
 		self.doneSpeaking = Action()
-		self.profileSwitch = Action()
 		self.configSave = Action()
 		self.pumpRequests = []
 		self.timers = []
@@ -73,9 +72,7 @@ class AdapterFixture:
 			cancel=cancel,
 		)
 		modules = {
-			"config": SimpleNamespace(
-				pre_configProfileSwitch=self.profileSwitch, pre_configSave=self.configSave
-			),
+			"config": SimpleNamespace(pre_configSave=self.configSave),
 			"core": SimpleNamespace(callLater=schedule, requestPump=self.requestPump),
 			"queueHandler": SimpleNamespace(eventQueue=self.eventQueue, queueFunction=queueFunction),
 			"speech": SimpleNamespace(
@@ -505,7 +502,7 @@ class RealManagerDispatchTests(unittest.TestCase):
 			return Timer(callback)
 
 		modules = {
-			"config": SimpleNamespace(pre_configProfileSwitch=Action(), pre_configSave=Action()),
+			"config": SimpleNamespace(pre_configSave=Action()),
 			"core": SimpleNamespace(callLater=schedule, requestPump=self.requestPump),
 			"speech": SimpleNamespace(
 				speech=SimpleNamespace(

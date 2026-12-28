@@ -201,9 +201,9 @@ class TestVoiceOfTheServer(ClientRoleTestCase):
 		self.assertEqual(self.side.synth.saved, ["tom"])
 		self.assertEqual(self.handler.sent(), [{"type": "done", "utterance": 1, "reason": "cancelled"}])
 
-	def test_profile_switch_finds_the_local_voice(self):
+	def test_nvda_saving_its_configuration_finds_the_local_voice(self):
 		self.begin(lang="de", voice="anna")
-		self.side.profileSwitch.notify()
+		self.side.configSave.notify()
 		self.assertEqual(self.side.synth.voice, "tom")
 
 	def test_local_speech_restores_the_local_voice(self):
@@ -216,6 +216,18 @@ class TestVoiceOfTheServer(ClientRoleTestCase):
 		self.side.synth.voice = "other"
 		self.side.reach(0)
 		self.assertEqual(self.side.synth.voice, "other")
+
+
+class TestSpeechOfNvdaFails(ClientRoleTestCase):
+	def test_utterance_nvda_cannot_take_ends_as_cancelled(self):
+		def fail():
+			raise AttributeError("NVDA has no such name")
+
+		self.side.adapterModule.getSharedAdapter = fail
+		self.handler.sent()
+		self.receive("speak", utterance=1, parts=[{"text": "text"}])
+		self.assertEqual(self.handler.sent(), [{"type": "done", "utterance": 1, "reason": "cancelled"}])
+		self.assertEqual(self.handler.disconnects, 0)
 
 
 class TestSounds(ClientRoleTestCase):

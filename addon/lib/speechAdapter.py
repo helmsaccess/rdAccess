@@ -74,10 +74,10 @@ class NativeSpeechAdapter:
 		synthDriverHandler.synthChanged.register(self._onSynthChanged)
 		synthDriverHandler.synthIndexReached.register(self._onSynthProgress)
 		synthDriverHandler.synthDoneSpeaking.register(self._onSynthProgress)
-		# NVDA stores the driver's current voice at these two points; be the first to hear of them.
-		for action in (config.pre_configProfileSwitch, config.pre_configSave):
-			action.register(self._onLocalVoiceNeeded)
-			action.moveToEnd(self._onLocalVoiceNeeded, last=False)
+		# NVDA stores the driver's current voice when it saves its configuration; be the first to hear
+		# of that. Any other saving of the driver's settings passes HostVoice on the driver itself.
+		config.pre_configSave.register(self._onLocalVoiceNeeded)
+		config.pre_configSave.moveToEnd(self._onLocalVoiceNeeded, last=False)
 
 	def submit(
 		self,
@@ -272,7 +272,6 @@ class NativeSpeechAdapter:
 		synthDriverHandler.synthChanged.unregister(self._onSynthChanged)
 		synthDriverHandler.synthIndexReached.unregister(self._onSynthProgress)
 		synthDriverHandler.synthDoneSpeaking.unregister(self._onSynthProgress)
-		config.pre_configProfileSwitch.unregister(self._onLocalVoiceNeeded)
 		config.pre_configSave.unregister(self._onLocalVoiceNeeded)
 		if self._timer is not None:
 			self._timer.Stop()

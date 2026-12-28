@@ -292,6 +292,9 @@ class HostLifecycleExamples(unittest.TestCase):
 				if isinstance(message.get("mark"), str):
 					message["mark"] = numbers[message["mark"]]
 				side.receive(message)
+				if step.get("protocol_error"):
+					# The driver tells NVDA that its client is gone.
+					expected = [*expected, "disconnected"]
 			expected = [
 				f"mark {indexes[report[5:]]}" if report.startswith("mark ") else report for report in expected
 			]

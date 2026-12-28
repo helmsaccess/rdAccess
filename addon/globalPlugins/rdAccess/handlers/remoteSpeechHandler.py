@@ -134,8 +134,9 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 				lambda mark: self._utterances.progress(utterance, mark),
 				lambda cancelled: self._utterances.done(utterance, cancelled),
 			)
-		except (BufferError, RuntimeError):
-			log.warning("Remote speech queue rejected request")
+		except Exception:
+			# The server waits for the end of every utterance, whatever kept it from being spoken.
+			log.error("Remote utterance could not be handed to NVDA's speech", exc_info=True)
 			self._utterances.done(utterance, True)
 
 	def _prepare(self, message: speechMessages.Speak) -> tuple[SpeechSequence, str | None]:

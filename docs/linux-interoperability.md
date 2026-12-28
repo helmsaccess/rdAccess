@@ -53,7 +53,7 @@ A `speak` becomes one speech sequence for NVDA:
 | `kind` | `key`: the text contains key names; single characters are named with NVDA's symbol processing, longer names with NVDA's localized key labels. `character`: the text is spelled. |
 | `characters` | A part that is spelled. |
 | `capitals` | `spell` or `icon`: how capitals are announced in spelled text. It has no effect on running text. |
-| `voice` | Used when it is one of the offered voices and speaks the language of a text of the utterance. The synthesizer's voice is changed for this one utterance and set back when it ends, is cancelled, when local speech interrupts it, and before NVDA saves its configuration or switches the profile. Parts in another language are spoken by the synthesizer's voice for that language. |
+| `voice` | Used when it is one of the offered voices and speaks the language of a text of the utterance. The synthesizer's voice is changed for this one utterance and set back when it ends, is cancelled, when local speech interrupts it, and before NVDA saves its configuration or the settings of the synthesizer. A profile switch sets the voice of the new profile. Parts in another language are spoken by the synthesizer's voice for that language. |
 | marks, `break`, `phonemes` | Marks are reported with `progress`. Breaks and phonemes are passed to synthesizers that support them; otherwise the break is left out and the replacement text of the phonemes is spoken. Phonemes are spoken in the language and with the offsets of the utterance. |
 
 Every utterance ends with exactly one `done`: `end` after it was spoken (also
