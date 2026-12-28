@@ -65,14 +65,11 @@ class RemoteSpeechQueue[PayloadT]:
 		self.active = None
 		return True
 
-	def cancel(self, owner: object, utterance: int | None = None) -> RemovedSpeech[PayloadT]:
-		def matches(request: SpeechRequest[PayloadT]) -> bool:
-			return request.owner is owner and (utterance is None or request.utterance == utterance)
-
-		removed = tuple(request for request in self._pending if matches(request))
-		self._pending = deque(request for request in self._pending if not matches(request))
+	def cancel(self, owner: object) -> RemovedSpeech[PayloadT]:
+		removed = tuple(request for request in self._pending if request.owner is owner)
+		self._pending = deque(request for request in self._pending if request.owner is not owner)
 		active = self.active
-		if active is not None and matches(active):
+		if active is not None and active.owner is owner:
 			self.active = None
 		else:
 			active = None

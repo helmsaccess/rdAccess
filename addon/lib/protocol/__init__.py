@@ -21,7 +21,7 @@ from baseObject import AutoPropertyObject
 from hwIo.base import IoBase
 from logHandler import log
 
-from . import brailleActions, utterances
+from . import brailleActions, settings, speechMessages
 from .braille import BrailleAttribute
 from .messages import (
 	CHANNEL_NAMES,
@@ -30,12 +30,13 @@ from .messages import (
 	PROTOCOL_VERSION,
 	DriverType,
 	GenericAttribute,
+	ProtocolError,
 	RdMessageType,
 )
-from .serializer import RdJSONSerializer
-from .speech import SpeechAttribute
+from .serializer import LineReader, RdJSONSerializer
 
 __all__ = [
+	"ATTRIBUTE_MESSAGES",
 	"MSG_XOFF",
 	"MSG_XON",
 	"PROTOCOL_VERSION",
@@ -50,12 +51,13 @@ __all__ = [
 	"ProtocolError",
 	"RdMessageType",
 	"RemoteProtocolHandler",
-	"SpeechAttribute",
 	"attributeReceiver",
 	"attributeSender",
 	"brailleActions",
 	"commandHandler",
-	"utterances",
+	"isSpeechAttribute",
+	"settings",
+	"speechMessages",
 ]
 
 addonHandler.initTranslation()
@@ -63,7 +65,7 @@ addon: addonHandler.Addon = addonHandler.getCodeAddon()
 SETTING_ATTRIBUTE_PREFIX = "setting_"
 
 AttributeT = str
-MAX_LINE_BYTES = 256 * 1024
+ATTRIBUTE_MESSAGES = (RdMessageType.ATTRIBUTE_REQUEST, RdMessageType.ATTRIBUTE_VALUE)
 MAX_SOFTWARE_LENGTH = 128
 # A refused channel is not detected again for this many seconds, unless a client
 # connects to the session again; the same refusal is not announced again earlier.
@@ -94,8 +96,17 @@ def forgetRefusals():
 JSON_OBJECT_START = b"{"
 
 
-class ProtocolError(ValueError):
-	"""The peer violated the protocol; the connection must be dropped."""
+def isSpeechAttribute(attribute: object) -> bool:
+	"""Whether the speech channel has this attribute.
+
+	There the attributes only let NVDA on the server operate the settings of the
+	client's synthesizer and follow caps lock.
+	"""
+	return isinstance(attribute, str) and (
+		attribute in (GenericAttribute.SUPPORTED_SETTINGS, GenericAttribute.CAPS_LOCK_TOGGLE)
+		or attribute.startswith(SETTING_ATTRIBUTE_PREFIX)
+		or fnmatch(attribute, "available*s")
+	)
 
 
 class IncompatiblePeerError(ProtocolError):
@@ -154,7 +165,7 @@ class CommandHandler(HandlerDecoratorBase[CommandHandlerFuncT]):
 		self._messageType = messageType
 		self._signature = inspect.signature(func)
 
-	def __call__(self, protocolHandler: RemoteProtocolHandler, **kwargs):
+	def __call__(self, protocolHandler: RemoteProtocolHandler, /, **kwargs):
 		log.debug(f"Calling {self!r} for message type {self._messageType!r}")
 		try:
 			self._signature.bind(protocolHandler, **kwargs)
@@ -299,7 +310,7 @@ class CommandHandlerStore(HandlerStoreBase):
 	def register(self, handler: CommandHandler):
 		self._commandIndex[handler._messageType] = handler
 
-	def __call__(self, messageType: RdMessageType, **kwargs):
+	def __call__(self, messageType: RdMessageType, /, **kwargs):
 		log.debug(f"Getting handler on {self!r} to process message type {messageType!r}")
 		handler = self._commandIndex.get(messageType)
 		if handler is None:
@@ -463,7 +474,7 @@ class PendingValueStore[KeyT, ValueT]:
 class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 	_dev: IoTypeT
 	driverType: DriverType
-	_receiveBuffer: bytes
+	_lineReader: LineReader
 	_commandHandlerStore: CommandHandlerStore
 	_attributeSenderStore: AttributeSenderStore
 	_attributeValueProcessor: AttributeValueProcessor
@@ -500,12 +511,12 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 
 	def __init__(self):
 		super().__init__()
-		self._receiveBuffer = b""
+		self._lineReader = LineReader(self._serializer)
 		self._sendLock = threading.Lock()
 
 	def _resetConnectionState(self):
 		"""Forget everything learned from the previous connection on this channel."""
-		self._receiveBuffer = b""
+		self._lineReader = LineReader(self._serializer)
 		self._peerVerified = False
 		self._peerSoftwareText = None
 		self._protocolFailed = False
@@ -542,7 +553,6 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 		if self._protocolFailed:
 			return
 		self._protocolFailed = True
-		self._receiveBuffer = b""
 		# Never log the payload of an invalid message.
 		log.error(f"Protocol error on {self!r}: {reason}")
 		if incompatible is not None:
@@ -563,17 +573,21 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 					IncompatiblePeerError("Peer speaks an earlier protocol"),
 				)
 				return
-		lines = (self._receiveBuffer + message).split(RdJSONSerializer.SEP)
-		self._receiveBuffer = lines.pop()
-		if len(self._receiveBuffer) > MAX_LINE_BYTES or any(len(line) > MAX_LINE_BYTES for line in lines):
-			self._receiveBuffer = b""
-			self._failProtocol("Message line is too long")
-			return
-		for line in lines:
-			if self._protocolFailed:
+		objects = self._lineReader.feed(message)
+		while not self._protocolFailed:
+			try:
+				obj = next(objects, None)
+			except ProtocolError as e:
+				if self._peerVerified:
+					self._failProtocol(str(e))
+				else:
+					# A peer that frames its first message differently speaks an earlier protocol.
+					self._failProtocol(str(e), IncompatiblePeerError("Peer speaks an earlier protocol"))
+				return
+			if obj is None:
 				return
 			try:
-				self._handleJsonLine(line)
+				self._handleObject(obj)
 			except IncompatiblePeerError as e:
 				self._failProtocol(str(e), e)
 			except ProtocolError as e:
@@ -581,20 +595,14 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 			except Exception:
 				log.error("Error handling incoming message", exc_info=True)
 
-	def _handleJsonLine(self, line: bytes):
-		try:
-			obj = self._serializer.deserialize(line)
-		except (ValueError, TypeError, AttributeError) as e:
-			raise ProtocolError("Incoming line is not valid JSON") from e
-		if not isinstance(obj, dict):
-			raise ProtocolError("Incoming line is not a JSON object")
+	def _handleObject(self, obj: dict[str, Any]):
 		typeValue = obj.pop("type", None)
+		if not self._peerVerified and typeValue != RdMessageType.PROTOCOL_VERSION:
+			raise IncompatiblePeerError("First message is not protocol_version")
 		try:
 			messageType = RdMessageType(typeValue)
 		except ValueError as e:
 			raise ProtocolError("Unknown message type") from e
-		if not self._peerVerified and messageType is not RdMessageType.PROTOCOL_VERSION:
-			raise ProtocolError(f"Received {messageType.value} before protocol_version")
 		self._handleMessage(messageType, obj)
 
 	def _handleMessage(self, messageType: RdMessageType, kwargs: dict[str, Any]):

@@ -9,7 +9,7 @@ from __future__ import annotations
 import unittest
 
 from lib import protocol
-from lib.protocol.messages import RdMessageType
+from lib.protocol.messages import MAX_LINE_BYTES, RdMessageType
 
 from tests._fakes import FakeHandlerBase, jsonLine, speakLine
 
@@ -88,9 +88,9 @@ class TestFirstByte(FramingTestCase):
 	def test_binary_first_byte_is_dropped_without_buffering(self):
 		self.handler._onReceive(b"S" + b"\x00" * 1000)
 		self.assertEqual(self.handler.disconnects, 1)
-		self.assertEqual(self.handler._receiveBuffer, b"")
-		self.handler._onReceive(b"\x00" * (protocol.MAX_LINE_BYTES * 2))
-		self.assertEqual(self.handler._receiveBuffer, b"")
+		self.assertEqual(self.handler._lineReader._buffer, b"")
+		self.handler._onReceive(b"\x00" * (MAX_LINE_BYTES * 2))
+		self.assertEqual(self.handler._lineReader._buffer, b"")
 		self.assertEqual(self.handler.disconnects, 1)
 
 	def test_binary_first_byte_is_reported_as_incompatible_peer(self):
@@ -146,9 +146,6 @@ class TestInvalidInput(FramingTestCase):
 
 	def test_missing_type_is_a_protocol_error(self):
 		self.assertDisconnected(b'{"sequence": []}\n')
-
-	def test_removed_ping_is_a_protocol_error(self):
-		self.assertDisconnected(jsonLine("ping"))
 
 	def test_legacy_frame_is_a_protocol_error(self):
 		self.assertDisconnected(b"S\x53\x00\x00\n")

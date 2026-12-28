@@ -296,7 +296,33 @@ def _installDriverSettingAndSynthVoiceStubs() -> None:
 			self.useConfig = useConfig
 
 	class NumericDriverSetting(DriverSetting):
-		pass
+		def __init__(
+			self,
+			id: str,
+			displayNameWithAccelerator: str,
+			availableInSettingsRing: bool = False,
+			defaultVal: int = 50,
+			minVal: int = 0,
+			maxVal: int = 100,
+			minStep: int = 1,
+			normalStep: int = 5,
+			largeStep: int = 10,
+			displayName: str | None = None,
+			useConfig: bool = True,
+		):
+			super().__init__(
+				id,
+				displayNameWithAccelerator,
+				availableInSettingsRing,
+				defaultVal,
+				displayName,
+				useConfig,
+			)
+			self.minVal = minVal
+			self.maxVal = maxVal
+			self.minStep = minStep
+			self.normalStep = normalStep
+			self.largeStep = largeStep
 
 	class BooleanDriverSetting(DriverSetting):
 		pass

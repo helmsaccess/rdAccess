@@ -86,7 +86,7 @@ class RemoteBrailleHandler(RemoteHandler[nvdaCompat.BrailleDisplayDriver]):
 	def _outgoing_gestureMap(
 		self,
 		gestureMap: inputCore.GlobalGestureMap | None = None,
-	) -> inputCore.GlobalGestureMap | None:
+	) -> list | None:
 		if gestureMap is None:
 			gestureMap = self._driver.gestureMap
 		if gestureMap:
@@ -94,7 +94,7 @@ class RemoteBrailleHandler(RemoteHandler[nvdaCompat.BrailleDisplayDriver]):
 			gestureMap = inputCore.GlobalGestureMap(export)
 			assert inputCore.manager is not None
 			gestureMap.update(inputCore.manager.userGestureMap.export())
-		return gestureMap
+		return protocol.settings.encodeGestureMap(gestureMap)
 
 	@protocol.commandHandler(protocol.RdMessageType.DISPLAY)
 	def _command_display(self, cells: list[int]):

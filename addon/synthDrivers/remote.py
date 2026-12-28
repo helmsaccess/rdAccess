@@ -4,12 +4,14 @@
 
 import os.path
 import threading
+import time
 import typing
 from collections import OrderedDict
 
 import addonHandler
 import globalVars
 import nvwave
+import speech
 import synthDriverHandler
 import tones
 from autoSettingsUtils.driverSetting import DriverSetting
@@ -17,21 +19,23 @@ from autoSettingsUtils.utils import StringParameterInfo
 from extensionPoints import Action
 from languageHandler import getLanguage
 from logHandler import log
-from speech.commands import IndexCommand
 
 if typing.TYPE_CHECKING:
 	from gettext import gettext as _
 
 	from ..lib import driver, protocol
 	from ..lib.nvdaCompat import BRAILLE_AUTOMATIC_PORT as AUTOMATIC_PORT
+	from ..lib.protocol import speechHost
 else:
 	addon: addonHandler.Addon = addonHandler.getCodeAddon()
 	driver = addon.loadModule("lib.driver")
 	protocol = addon.loadModule("lib.protocol")
+	speechHost = addon.loadModule("lib.protocol.speechHost")
 	nvdaCompat = addon.loadModule("lib.nvdaCompat")
 	AUTOMATIC_PORT = nvdaCompat.BRAILLE_AUTOMATIC_PORT
 
 addonHandler.initTranslation()
+speechMessages = protocol.speechMessages
 
 
 class remoteSynthDriver(driver.RemoteDriver, synthDriverHandler.SynthDriver):
@@ -64,121 +68,190 @@ class remoteSynthDriver(driver.RemoteDriver, synthDriverHandler.SynthDriver):
 		)
 		return dct
 
-	_MAX_UTTERANCE = 2147483646
-
 	def __init__(self, port="auto"):
-		self._utteranceLock = threading.Lock()
-		self._lastUtterance = 0
-		self._outstandingUtterances: set[int] = set()
+		self._output: speechMessages.Output | None = None
+		self._utterances = speechHost.SentUtterances()
+		self._clientWatch = speechHost.ClientWatch()
+		self._watchStopped = threading.Event()
 		super().__init__(port)
 		nvwave.decide_playWaveFile.register(self.handle_decidePlayWaveFile)
 		tones.decide_beep.register(self.handle_decideBeep)
+		threading.Thread(target=self._watchClient, name="RDAccess speech client watch", daemon=True).start()
 
 	def initSettings(self):
 		super().initSettings()
 		synthDriverHandler.changeVoice(self, None)
 
 	def terminate(self):
+		self._watchStopped.set()
 		tones.decide_beep.unregister(self.handle_decideBeep)
 		nvwave.decide_playWaveFile.unregister(self.handle_decidePlayWaveFile)
 		super().terminate()
 
-	def handle_decideBeep(self, **kwargs) -> bool:
-		log.debug(f"Sending TONE command: {kwargs}")
+	def _isReady(self) -> bool:
+		# The server may speak once the client has told what it can speak.
+		return self._output is not None
+
+	def _startConnection(self):
+		super()._startConnection()
+		self._output = None
+		self._utterances = speechHost.SentUtterances()
+		self._clientWatch.connected(time.monotonic())
+
+	def _watchClient(self):
+		while not self._watchStopped.wait(speechHost.PING_SECONDS):
+			action = self._clientWatch.tick(time.monotonic())
+			if action == speechHost.PING:
+				try:
+					self._sendSpeechMessage(speechMessages.Ping())
+				except OSError:
+					log.debugWarning("Error sending ping", exc_info=True)
+			elif action == speechHost.LOST:
+				log.warning("Remote speech client does not answer")
+				self._handleRemoteDisconnect()
+
+	def _hasFeature(self, feature: str) -> bool:
+		output = self._output
+		return output is not None and feature in output.features
+
+	def _sendSpeechMessage(self, message: speechMessages.HostMessage):
+		messageType, fields = speechMessages.messageFields(message)
+		self.sendMessage(messageType, **fields)
+
+	def sendMessage(self, messageType: protocol.RdMessageType, **payload: typing.Any):
+		# Only a client that names the attributes has them on this channel.
+		if messageType in protocol.ATTRIBUTE_MESSAGES and not self._hasFeature("attributes"):
+			return
+		super().sendMessage(messageType, **payload)
+
+	def _handleMessage(self, messageType: protocol.RdMessageType, kwargs: dict[str, typing.Any]):
+		self._clientWatch.heard()
+		if messageType in protocol.ATTRIBUTE_MESSAGES and not (
+			self._hasFeature("attributes") and protocol.isSpeechAttribute(kwargs.get("attribute"))
+		):
+			raise protocol.ProtocolError("Attribute that the speech channel does not have")
+		super()._handleMessage(messageType, kwargs)
+
+	def handle_decideBeep(self, hz: float, length: int, left: int = 50, right: int = 50, **_kwargs) -> bool:
+		if not self._hasFeature("tone"):
+			return True
 		try:
-			self.sendMessage(protocol.RdMessageType.TONE, **kwargs)
+			self._sendSpeechMessage(speechHost.toneMessage(hz, length, left, right))
 		except OSError:
 			log.warning("Error calling handle_decideBeep", exc_info=True)
 			return True
 		return False
 
-	def handle_decidePlayWaveFile(self, **kwargs) -> bool:
-		kwargs["fileName"] = os.path.relpath(kwargs["fileName"], globalVars.appDir)
-		log.debug(f"Sending WAVE command: {kwargs}")
+	def handle_decidePlayWaveFile(self, fileName: str, **_kwargs) -> bool:
+		# Only NVDA's own sounds have a name at the client; any other file plays here.
+		name = speechHost.soundName(fileName, os.path.join(globalVars.appDir, "waves"))
+		if name is None or not self._hasFeature("sound"):
+			return True
 		try:
-			self.sendMessage(protocol.RdMessageType.WAVE, **kwargs)
+			self._sendSpeechMessage(speechMessages.Sound(name))
 		except OSError:
 			log.warning("Error calling handle_decidePlayWaveFile", exc_info=True)
 			return True
 		return False
 
 	def _handleRemoteDisconnect(self):
-		# Indexes of a later connection must not complete utterances of this one.
-		with self._utteranceLock:
-			self._outstandingUtterances.clear()
+		# Nothing is reported for utterances of a connection that ended.
+		self._utterances.clear()
+		self._clientWatch.disconnected()
 		self.synthRemoteDisconnected.notify(synth=self)
 
-	def _beginUtterance(self) -> int:
-		with self._utteranceLock:
-			self._lastUtterance = self._lastUtterance % self._MAX_UTTERANCE + 1
-			self._outstandingUtterances.add(self._lastUtterance)
-			return self._lastUtterance
+	def _abandonSpeech(self):
+		"""Let NVDA give up what it still waits for: no mark of it will be reported."""
+		self._queueFunctionOnMainThread(speech.cancelSpeech)
 
 	def speak(self, speechSequence):
-		utterance = self._beginUtterance()
+		if self._output is None:
+			self._abandonSpeech()
+			return
 		try:
-			self.sendMessage(protocol.RdMessageType.SPEAK, sequence=speechSequence, utterance=utterance)
+			parts, indexes = speechHost.describeSequence(speechSequence)
+		except ValueError:
+			log.warning("Speech sequence exceeds the limits of an utterance")
+			self._abandonSpeech()
+			return
+		if not parts:
+			synthDriverHandler.synthDoneSpeaking.notify(synth=self)
+			return
+		utterance = self._utterances.begin(indexes)
+		try:
+			self._sendSpeechMessage(speechMessages.Speak(utterance, parts))
 		except OSError:
-			with self._utteranceLock:
-				self._outstandingUtterances.discard(utterance)
 			log.error("Error speaking", exc_info=True)
 			self._handleRemoteDisconnect()
 
 	def cancel(self):
-		with self._utteranceLock:
-			self._outstandingUtterances.clear()
+		# For this side the utterances end here; later messages about them are passed over.
+		self._utterances.clear()
 		try:
-			self.sendMessage(protocol.RdMessageType.CANCEL)
+			self._sendSpeechMessage(speechMessages.Cancel())
 		except OSError:
 			log.warning("Error cancelling speech", exc_info=True)
 
 	def pause(self, switch):
 		try:
-			self.sendMessage(protocol.RdMessageType.PAUSE_SPEECH, switch=switch)
+			self._sendSpeechMessage(speechMessages.Pause(bool(switch)))
 		except OSError:
 			log.warning("Error pausing speech", exc_info=True)
 
-	_incoming_supportedCommands = protocol.AttributeReceiver(
-		protocol.SpeechAttribute.SUPPORTED_COMMANDS,
-		defaultValue=frozenset({IndexCommand}),
-	)
+	@protocol.commandHandler(protocol.RdMessageType.OUTPUT)
+	def _command_output(self, **fields: object):
+		output = speechMessages.parseClientMessage(protocol.RdMessageType.OUTPUT, fields)
+		assert isinstance(output, speechMessages.Output)
+		self._output = output
+		self._clientWatch.heard(output=True)
+		if "attributes" in output.features:
+			# The settings may have changed with the output; the client sends nothing unasked here.
+			attribute = protocol.GenericAttribute.SUPPORTED_SETTINGS
+			self._attributeValueProcessor.setAttributeRequestPending(attribute, False)
+			self.requestRemoteAttribute(attribute)
+		self._queueFunctionOnMainThread(self._handleRemoteDriverChange)
+
+	@protocol.commandHandler(protocol.RdMessageType.PROGRESS)
+	def _command_progress(self, **fields: object):
+		message = speechMessages.parseClientMessage(protocol.RdMessageType.PROGRESS, fields)
+		assert isinstance(message, speechMessages.Progress)
+		for index in self._utterances.progress(message.utterance, message.mark):
+			synthDriverHandler.synthIndexReached.notify(synth=self, index=index)
+
+	@protocol.commandHandler(protocol.RdMessageType.DONE)
+	def _command_done(self, **fields: object):
+		message = speechMessages.parseClientMessage(protocol.RdMessageType.DONE, fields)
+		assert isinstance(message, speechMessages.Done)
+		indexes = self._utterances.done(message.utterance)
+		if indexes is None:
+			# Crossed with a cancel.
+			return
+		if message.cancelled:
+			# Without a cancel of this side: NVDA would wait for the missing marks.
+			self._abandonSpeech()
+			return
+		for index in indexes:
+			synthDriverHandler.synthIndexReached.notify(synth=self, index=index)
+		synthDriverHandler.synthDoneSpeaking.notify(synth=self)
+
+	@protocol.commandHandler(protocol.RdMessageType.PONG)
+	def _command_pong(self, **fields: object):
+		speechMessages.parseClientMessage(protocol.RdMessageType.PONG, fields)
 
 	def _get_supportedCommands(self):
-		return self._getRemoteAttributeValueWithFallback(protocol.SpeechAttribute.SUPPORTED_COMMANDS)
+		return speechHost.supportedCommands(self._output)
 
-	_incoming_language = protocol.AttributeReceiver(
-		protocol.SpeechAttribute.LANGUAGE,
-		defaultValue=getLanguage(),
-	)
-
-	def _get_language(self):
-		return self._getRemoteAttributeValueWithFallback(protocol.SpeechAttribute.LANGUAGE)
-
-	@protocol.attributeReceiver(protocol.SpeechAttribute.AVAILABLE_LANGUAGES)
-	def _incoming_availableLanguages(self, languages: list[str | None]) -> set[str | None]:
-		return protocol.speech.decodeAvailableLanguages(languages, {self.language})
-
-	@_incoming_availableLanguages.defaultValueGetter
-	def _default_availableLanguages(self, _attribute: str) -> set[str | None]:
-		return {self.language}
+	def _get_language(self) -> str:
+		output = self._output
+		if output is None or not output.languages:
+			return getLanguage()
+		return output.languages[0].replace("-", "_")
 
 	def _get_availableLanguages(self) -> set[str | None]:
-		return self._getRemoteAttributeValueWithFallback(protocol.SpeechAttribute.AVAILABLE_LANGUAGES)
-
-	@protocol.commandHandler(protocol.RdMessageType.INDEX)
-	def _command_indexReached(self, index: int, utterance: int):
-		if type(index) is not int or type(utterance) is not int or index < 0:
-			raise protocol.ProtocolError("Invalid index message")
-		with self._utteranceLock:
-			if utterance not in self._outstandingUtterances:
-				# Left over from a cancelled or finished utterance.
-				return
-			if index == 0:
-				self._outstandingUtterances.discard(utterance)
-		if index:
-			synthDriverHandler.synthIndexReached.notify(synth=self, index=index)
-		else:
-			synthDriverHandler.synthDoneSpeaking.notify(synth=self)
+		output = self._output
+		if output is None or not output.languages:
+			return {self.language}
+		return {language.replace("-", "_") for language in output.languages}
 
 	def _handleRemoteDriverChange(self):
 		super()._handleRemoteDriverChange()

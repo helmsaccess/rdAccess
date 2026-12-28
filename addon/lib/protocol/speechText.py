@@ -1,18 +1,9 @@
 # RD Access Orca Mod, a fork of RDAccess by Leonard de Ruijter
 # Copyright 2026 Emanuel Helms <emanuel@helmsaccess.de>
 # License: GNU General Public License version 2.0 or later
-"""Primitive, optional text-processing metadata from a speech server."""
+"""Names of keys as a speech server on Linux sends them."""
 
 from __future__ import annotations
-
-
-def punctuation(value: object) -> str | None:
-	if value is None:
-		return None
-	if type(value) is not str or value not in ("none", "some", "most", "all"):
-		raise ValueError("Invalid punctuation mode")
-	return value
-
 
 # Speech Dispatcher 0.12 SSIP appendix: key names are case-sensitive.
 _KEY_ALIASES = {

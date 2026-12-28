@@ -1,4 +1,4 @@
-"""Braille messages of protocol version 3 on the client and the server side."""
+"""Braille messages of protocol version 4 on the client and the server side."""
 
 from __future__ import annotations
 
@@ -9,8 +9,7 @@ from unittest import mock
 
 from lib import protocol
 
-from tests._fakes import FakeHandlerBase, jsonLine
-from tests.test_speechProtocol import ROOT, _classWithMethods  # noqa: F401
+from tests._fakes import FakeHandlerBase, _classWithMethods, jsonLine
 
 HANDLER = "addon/globalPlugins/rdAccess/handlers/remoteBrailleHandler.py"
 DRIVER = "addon/brailleDisplayDrivers/remote.py"

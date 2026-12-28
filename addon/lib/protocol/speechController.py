@@ -3,7 +3,7 @@
 # License: GNU General Public License version 2.0 or later
 """Main-thread remote speech arbitration at an observable backend boundary.
 
-The backend adapter must call localSpeechQueued before native speech enters the
+The backend adapter must call interrupt before native speech enters the
 shared manager (excluding the adapter's own exact submission), poll pump only
 outside a manager callback, and report idle only
 when no local or remote speech remains queued or speaking. No manager replacement
@@ -28,7 +28,8 @@ class SpeechBackend(Protocol):
 @dataclass(frozen=True)
 class SpeechWork:
 	start: Callable[[Callable[[], None]], None]
-	finished: Callable[[], None]
+	# Called once with whether the request ended without being spoken completely.
+	finished: Callable[[bool], None]
 
 
 class RemoteSpeechController:
@@ -51,7 +52,7 @@ class RemoteSpeechController:
 		owner: object,
 		utterance: int,
 		start: Callable[[Callable[[], None]], None],
-		finished: Callable[[], None],
+		finished: Callable[[bool], None],
 	) -> SpeechRequest[SpeechWork]:
 		return self._queue.submit(owner, utterance, SpeechWork(start, finished))
 
@@ -86,7 +87,7 @@ class RemoteSpeechController:
 			wasChanging = self._changing
 			self._changing = True
 			try:
-				request.payload.finished()
+				request.payload.finished(False)
 			finally:
 				self._changing = wasChanging
 
@@ -105,7 +106,7 @@ class RemoteSpeechController:
 			requests = (removed.active, *removed.pending) if removed.active is not None else removed.pending
 			for request in requests:
 				try:
-					request.payload.finished()
+					request.payload.finished(True)
 				except Exception as error:
 					errors.append(error)
 		finally:
@@ -113,16 +114,11 @@ class RemoteSpeechController:
 		if errors:
 			raise ExceptionGroup("Remote speech cleanup failed", errors)
 
-	def cancel(self, owner: object, utterance: int | None = None) -> bool:
-		removed = self._queue.cancel(owner, utterance)
-		matched = removed.active is not None or bool(removed.pending)
-		active = self._queue.active
-		if (matched or utterance is None) and (active is None or active.owner is not owner):
-			# A cancelled pause must not strand the connection's next utterance.
-			# Cancelling only a pending request must preserve its still-active peer.
-			self._queue.pause(owner, False)
+	def cancel(self, owner: object) -> None:
+		removed = self._queue.cancel(owner)
+		# A cancelled pause must not strand the connection's next utterance.
+		self._queue.pause(owner, False)
 		self._remove(removed)
-		return matched
 
 	def pause(self, owner: object, switch: bool) -> None:
 		if self._queue.pause(owner, switch) is not None:
@@ -131,7 +127,8 @@ class RemoteSpeechController:
 	def retire(self, owner: object) -> None:
 		self._remove(self._queue.retire(owner))
 
-	def localSpeechQueued(self) -> None:
+	def interrupt(self) -> None:
+		"""End the active request because local speech or a local change takes the output."""
 		request = self._queue.active
 		if request is not None:
 			self._queue.complete(request)

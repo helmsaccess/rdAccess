@@ -6,11 +6,15 @@
 
 from __future__ import annotations
 
+import ast
+from pathlib import Path
 from typing import Any
 
 from hwIo.base import IoBase
 from lib import protocol
 from lib.protocol.serializer import RdJSONSerializer
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class FakeIo(IoBase):
@@ -72,3 +76,24 @@ def helloLine(
 
 def speakLine(sequence: list, utterance: int = 1, **fields: Any) -> bytes:
 	return jsonLine("speak", sequence=sequence, utterance=utterance, **fields)
+
+
+def _classWithMethods(relativePath: str, names: tuple[str, ...], className: str = "Extracted"):
+	"""Compile the named methods and class-level assignments of the first class in a source file."""
+	path = ROOT / relativePath
+	cls = next(n for n in ast.parse(path.read_text()).body if isinstance(n, ast.ClassDef))
+	body = [
+		n
+		for n in cls.body
+		if (isinstance(n, ast.FunctionDef) and n.name in names)
+		or (isinstance(n, ast.Assign) and any(getattr(t, "id", None) in names for t in n.targets))
+	]
+	assert {getattr(n, "name", None) or n.targets[0].id for n in body} == set(names)
+	stub = ast.ClassDef(
+		name=className,
+		bases=[ast.Name(id="Base", ctx=ast.Load())],
+		keywords=[],
+		body=body,
+		decorator_list=[],
+	)
+	return ast.fix_missing_locations(ast.Module(body=[stub], type_ignores=[])), str(path)

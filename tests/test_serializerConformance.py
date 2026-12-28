@@ -4,7 +4,7 @@
 
 """Conformance tests against NVDA core's Remote Access protocol.
 
-These tests compare RDAccess's protocol v2 with the ``_remoteClient`` modules from the
+These tests compare RDAccess's protocol with the ``_remoteClient`` modules from the
 sibling NVDA source checkout. They fail as soon as the NVDA Remote wire protocol drifts
 from what RDAccess mirrors.
 """
@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import unittest
 
-import speech.commands
 from lib.protocol import serializer as rdSerializer
 from lib.protocol.messages import RdMessageType
 
@@ -27,10 +26,8 @@ class MessageTypeConformanceTests(unittest.TestCase):
 		"PROTOCOL_VERSION",
 		"SPEAK",
 		"CANCEL",
-		"PAUSE_SPEECH",
 		"TONE",
-		"WAVE",
-		"INDEX",
+		"PING",
 		"DISPLAY",
 		"BRAILLE_INPUT",
 	)
@@ -62,29 +59,11 @@ class SerializerConformanceTests(unittest.TestCase):
 	def test_separator(self):
 		self.assertEqual(rdSerializer.RdJSONSerializer.SEP, nvdaRemoteSerializer.JSONSerializer.SEP)
 
-	def test_sequenceClasses(self):
-		self.assertEqual(rdSerializer.SEQUENCE_CLASSES, nvdaRemoteSerializer.SEQUENCE_CLASSES)
-
-	def _sampleSequence(self) -> list:
-		return [
-			"Hello ",
-			speech.commands.IndexCommand(1),
-			"world",
-			speech.commands.PitchCommand(offset=30),
-			speech.commands.BreakCommand(time=50),
-			speech.commands.EndUtteranceCommand(),
-		]
-
 	def test_serializeByteEquality(self):
 		cases = (
-			("speak", {"sequence": self._sampleSequence()}),
 			("cancel", {}),
-			("pause_speech", {"switch": True}),
-			("tone", {"hz": 440.0, "length": 100, "left": 50, "right": 50}),
-			("wave", {"fileName": "waves/browseMode.wav"}),
-			("index", {"index": 5}),
 			("display", {"cells": [0, 1, 255]}),
-			("protocol_version", {"version": 3, "channel": "NVDA-SPEECH", "software": "x"}),
+			("protocol_version", {"version": 4, "channel": "NVDA-SPEECH", "software": "x"}),
 		)
 		for msgType, payload in cases:
 			with self.subTest(type=msgType):
@@ -95,15 +74,3 @@ class SerializerConformanceTests(unittest.TestCase):
 						**payload,
 					),
 				)
-
-	def assertSequenceRoundTrips(self, decoded: list, sequence: list):
-		# EndUtteranceCommand defines no __eq__, so compare it by type.
-		self.assertEqual(decoded[:-1], sequence[:-1])
-		self.assertIs(type(decoded[-1]), speech.commands.EndUtteranceCommand)
-
-	def test_crossDeserializeSpeak(self):
-		sequence = self._sampleSequence()
-		fromTheirs = self.ours.deserialize(self.theirs.serialize(type="speak", sequence=sequence))
-		self.assertSequenceRoundTrips(fromTheirs["sequence"], sequence)
-		fromOurs = self.theirs.deserialize(self.ours.serialize(type="speak", sequence=sequence))
-		self.assertSequenceRoundTrips(fromOurs["sequence"], sequence)

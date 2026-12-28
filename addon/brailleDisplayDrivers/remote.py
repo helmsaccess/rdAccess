@@ -91,7 +91,9 @@ class RemoteBrailleDisplayDriver(driver.RemoteDriver, nvdaCompat.BrailleDisplayD
 	def _outgoing_brailleInputForms(self) -> list[str]:
 		return ["action", "gesture"]
 
-	_incoming_gestureMapUpdate = protocol.AttributeReceiver(protocol.BrailleAttribute.GESTURE_MAP)
+	@protocol.attributeReceiver(protocol.BrailleAttribute.GESTURE_MAP)
+	def _incoming_gestureMapUpdate(self, value: object) -> inputCore.GlobalGestureMap | None:
+		return protocol.settings.decodeGestureMap(value)
 
 	@_incoming_gestureMapUpdate.defaultValueGetter
 	def _default_gestureMap(self, _attribute: protocol.AttributeT):

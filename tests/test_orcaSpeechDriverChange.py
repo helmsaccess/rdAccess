@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from lib.protocol import speechClient, speechMessages
+
 
 class SpeechDriverChangeTests(unittest.TestCase):
 	def setUp(self):
@@ -18,45 +20,41 @@ class SpeechDriverChangeTests(unittest.TestCase):
 		methods = [
 			node
 			for node in cls.body
-			if isinstance(node, ast.FunctionDef) and node.name == "_handleDriverChanged"
+			if isinstance(node, ast.FunctionDef) and node.name in ("_handleDriverChanged", "_refreshOutput")
 		]
-		base = type("Base", (), {"_handleDriverChanged": lambda _self, _driver: None})
-		stub = ast.ClassDef(
-			name="Handler",
-			bases=[ast.Name(id="Base", ctx=ast.Load())],
-			keywords=[],
-			body=methods,
-			decorator_list=[],
-		)
+		stub = ast.ClassDef(name="Handler", bases=[], keywords=[], body=methods, decorator_list=[])
 		namespace = {
-			"Base": base,
 			"synthDriverHandler": SimpleNamespace(SynthDriver=object),
-			"protocol": SimpleNamespace(
-				SpeechAttribute=SimpleNamespace(
-					SUPPORTED_COMMANDS="commands",
-					LANGUAGE="language",
-					AVAILABLE_LANGUAGES="languages",
-				),
-			),
+			"speech": SimpleNamespace(getCurrentLanguage=lambda: "de"),
+			"config": SimpleNamespace(conf={"speech": {"autoLanguageSwitching": False}}),
+			"configuration": SimpleNamespace(getDriverSettingsManagement=lambda: False),
+			"speechClient": speechClient,
 		}
 		tree = ast.fix_missing_locations(ast.Module(body=[stub], type_ignores=[]))
 		exec(compile(tree, str(path), "exec"), namespace)  # noqa: S102
 		self.handler = namespace["Handler"]()
-		self.driver = SimpleNamespace(supportedCommands=set(), language="de")
-		self.handler._utterances = SimpleNamespace(active=42)
-		self.completions = []
-		self.attributes = []
-		self.handler._sendIndex = lambda index, utterance=None: self.completions.append((index, utterance))
-		self.handler._attributeSenderStore = lambda *args, **kwargs: self.attributes.append((args, kwargs))
-		self.handler._getAvailableLanguages = lambda driver: [driver.language]
+		self.driver = SimpleNamespace(supportedCommands=set(), availableVoices={})
+		self.sent = []
+		self.handler._sessionReady = True
+		self.handler._speechTerminated = False
+		self.handler._output = None
+		self.handler._sendSpeechMessage = self.sent.append
+		self.utterances = speechClient.OpenUtterances(self.sent.append)
+		self.utterances.open(42)
+		self.handler._utterances = self.utterances
 
 	def test_permission_refresh_keeps_active_utterance_and_refreshes_capabilities(self):
 		self.handler._handleDriverChanged(self.driver)
-		self.assertEqual([], self.completions)
-		self.assertEqual(["commands", "language", "languages"], [args[0] for args, _ in self.attributes])
+		self.assertTrue(self.utterances.isOpen(42))
+		self.assertEqual([speechMessages.Output], [type(message) for message in self.sent])
 
 	def test_new_equal_driver_leaves_completion_to_shared_adapter(self):
-		new = SimpleNamespace(supportedCommands=set(), language="de")
+		new = SimpleNamespace(supportedCommands=set(), availableVoices={})
 		self.handler._handleDriverChanged(new)
 		self.handler._handleDriverChanged(new)
-		self.assertEqual([], self.completions)
+		self.assertTrue(self.utterances.isOpen(42))
+		self.assertNotIn(speechMessages.Done, [type(message) for message in self.sent])
+
+
+if __name__ == "__main__":
+	unittest.main()

@@ -14,11 +14,14 @@ from lib import protocol
 import tests  # noqa: F401 — bootstrap sys.path + stubs
 from tests._fakes import FakeHandlerBase, jsonLine
 
+# Any attribute name serves: the test handler declares the receiver itself.
+LANGUAGE = "setting_language"
+
 
 class _HandlerWithLanguageReceiver(FakeHandlerBase):
 	"""Adds a LANGUAGE attributeReceiver so attribute receipt can be tested."""
 
-	@protocol.attributeReceiver(protocol.SpeechAttribute.LANGUAGE, defaultValue="en")
+	@protocol.attributeReceiver(LANGUAGE, defaultValue="en")
 	def _incoming_language(self, value: str) -> str:
 		return value
 
@@ -60,7 +63,7 @@ class TestSendWireFormat(unittest.TestCase):
 
 		message = json.loads(self.handler._dev.writes[0])
 		self.assertEqual(message["type"], "protocol_version")
-		self.assertEqual(message["version"], 3)
+		self.assertEqual(message["version"], 4)
 		self.assertEqual(message["channel"], "NVDA-SPEECH")
 		self.assertEqual(message["software"], "RD Access Orca Mod 0.0-test")
 		self.assertLessEqual(len(message["software"]), 128)
@@ -98,11 +101,11 @@ class TestSetRemoteAttribute(unittest.TestCase):
 		self.addCleanup(self.handler.terminate)
 
 	def test_set_remote_attribute_payload_format(self):
-		self.handler.setRemoteAttribute("language", "nl")
+		self.handler.setRemoteAttribute(LANGUAGE, "nl")
 
 		self.assertEqual(
 			self.handler._dev.writes,
-			[jsonLine("attribute_value", attribute="language", value="nl")],
+			[jsonLine("attribute_value", attribute=LANGUAGE, value="nl")],
 		)
 
 
@@ -114,24 +117,24 @@ class TestRequestRemoteAttribute(unittest.TestCase):
 		self.addCleanup(self.handler.terminate)
 
 	def test_request_remote_attribute_payload_format(self):
-		self.handler.requestRemoteAttribute("language")
+		self.handler.requestRemoteAttribute(LANGUAGE)
 
-		self.assertEqual(self.handler._dev.writes, [jsonLine("attribute_request", attribute="language")])
+		self.assertEqual(self.handler._dev.writes, [jsonLine("attribute_request", attribute=LANGUAGE)])
 
 	def test_request_remote_attribute_sets_pending(self):
 		"""requestRemoteAttribute marks the attribute request as pending."""
-		self.handler.requestRemoteAttribute("language")
+		self.handler.requestRemoteAttribute(LANGUAGE)
 
 		self.assertTrue(
-			self.handler._attributeValueProcessor.isAttributeRequestPending("language"),
+			self.handler._attributeValueProcessor.isAttributeRequestPending(LANGUAGE),
 		)
 
 	def test_duplicate_request_suppressed(self):
 		"""Second requestRemoteAttribute for the same pending attribute does not write again."""
-		self.handler.requestRemoteAttribute("language")
+		self.handler.requestRemoteAttribute(LANGUAGE)
 		writes_after_first = len(self.handler._dev.writes)
 
-		self.handler.requestRemoteAttribute("language")
+		self.handler.requestRemoteAttribute(LANGUAGE)
 		writes_after_second = len(self.handler._dev.writes)
 
 		self.assertEqual(writes_after_first, writes_after_second)
@@ -146,7 +149,7 @@ class TestPendingClearedOnReceipt(unittest.TestCase):
 
 	def test_pending_cleared_after_value_received(self):
 		"""isAttributeRequestPending returns False after the attribute value is processed."""
-		attr = protocol.SpeechAttribute.LANGUAGE
+		attr = LANGUAGE
 		self.handler.requestRemoteAttribute(attr)
 		self.assertTrue(self.handler._attributeValueProcessor.isAttributeRequestPending(attr))
 
@@ -156,7 +159,7 @@ class TestPendingClearedOnReceipt(unittest.TestCase):
 
 	def test_value_stored_after_receipt(self):
 		"""getValue returns the parsed value after the attribute has been pushed."""
-		attr = protocol.SpeechAttribute.LANGUAGE
+		attr = LANGUAGE
 		self.handler.requestRemoteAttribute(attr)
 
 		self.handler._attributeValueProcessor(attr, "nl")
@@ -166,7 +169,7 @@ class TestPendingClearedOnReceipt(unittest.TestCase):
 
 	def test_pending_cleared_and_value_stored_without_prior_request(self):
 		"""Attribute receipt without a prior request still stores the value and leaves pending=False."""
-		attr = protocol.SpeechAttribute.LANGUAGE
+		attr = LANGUAGE
 		# No requestRemoteAttribute call — just a push from the remote side
 		self.handler._attributeValueProcessor(attr, "en-GB")
 

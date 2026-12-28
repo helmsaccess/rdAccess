@@ -36,7 +36,7 @@ class SpeechControllerTests(unittest.TestCase):
 			self.backend.output = label
 			self.callbacks[label] = done
 
-		return self.controller.submit(owner, utterance, start, lambda: self.finished.append(label))
+		return self.controller.submit(owner, utterance, start, lambda _cancelled: self.finished.append(label))
 
 	def finish(self, label):
 		self.backend.output = None
@@ -46,7 +46,7 @@ class SpeechControllerTests(unittest.TestCase):
 		self.submit(self.a, "A")
 		self.submit(self.b, "B")
 		self.controller.pump()
-		self.controller.cancel(self.b, 1)
+		self.controller.cancel(self.b)
 		self.assertEqual("A", self.backend.output)
 		self.assertEqual([], self.backend.events)
 		self.assertEqual(["B"], self.finished)
@@ -55,7 +55,7 @@ class SpeechControllerTests(unittest.TestCase):
 		self.submit(self.a, "A")
 		self.submit(self.b, "B")
 		self.controller.pump()
-		self.controller.cancel(self.a, 1)
+		self.controller.cancel(self.a)
 		self.controller.pump()
 		self.assertEqual([("cancel", "A")], self.backend.events)
 		self.assertEqual("B", self.backend.output)
@@ -68,10 +68,10 @@ class SpeechControllerTests(unittest.TestCase):
 		self.submit(self.a, "A")
 		self.submit(self.b, "B")
 		self.controller.pump()
-		self.controller.localSpeechQueued()
+		self.controller.interrupt()
 		self.backend.output = "local NVDA"
 		self.controller.pump()
-		self.controller.cancel(self.a, 1)
+		self.controller.cancel(self.a)
 		self.controller.pause(self.b, True)
 		self.assertEqual("local NVDA", self.backend.output)
 		self.assertEqual([("cancel", "A")], self.backend.events)
@@ -99,7 +99,7 @@ class SpeechControllerTests(unittest.TestCase):
 		self.assertEqual([("pause", "A", True)], self.backend.events)
 
 	def test_reentrant_cancel_notification_cannot_start_next_request(self):
-		def completed():
+		def completed(_cancelled):
 			self.controller.pump()
 			self.assertIsNone(self.backend.output)
 
@@ -117,7 +117,7 @@ class SpeechControllerTests(unittest.TestCase):
 			self.controller.pump()
 			self.assertIsNone(self.backend.output)
 
-		self.controller.submit(self.a, 1, start, lambda: None)
+		self.controller.submit(self.a, 1, start, lambda _cancelled: None)
 		self.submit(self.b, "B")
 		self.controller.pump()
 		self.controller.pump()
@@ -128,7 +128,7 @@ class SpeechControllerTests(unittest.TestCase):
 			self.backend.output = "partial A"
 			raise RuntimeError("synthetic failure")
 
-		self.controller.submit(self.a, 1, start, lambda: self.finished.append("A"))
+		self.controller.submit(self.a, 1, start, lambda _cancelled: self.finished.append("A"))
 		self.submit(self.b, "B")
 		with self.assertRaises(RuntimeError):
 			self.controller.pump()
@@ -150,7 +150,7 @@ class SpeechControllerTests(unittest.TestCase):
 	def test_completion_notification_cannot_recursively_start_other_peer(self):
 		callbacks = []
 
-		def completed():
+		def completed(_cancelled):
 			self.controller.pump()
 			self.assertIsNone(self.backend.output)
 
@@ -163,7 +163,7 @@ class SpeechControllerTests(unittest.TestCase):
 		self.assertEqual("B", self.backend.output)
 
 	def test_failed_notification_does_not_lose_other_removed_completions(self):
-		def failed():
+		def failed(_cancelled):
 			self.finished.append("failed")
 			raise RuntimeError("completion failed")
 
@@ -182,7 +182,7 @@ class SpeechControllerTests(unittest.TestCase):
 		def failed_cancel():
 			raise OSError("cancel failed")
 
-		def failed_notification():
+		def failed_notification(_cancelled):
 			raise RuntimeError("completion failed")
 
 		self.controller.submit(self.a, 1, lambda _done: None, failed_notification)
@@ -213,7 +213,7 @@ class SpeechControllerTests(unittest.TestCase):
 		self.assertEqual("B", self.backend.output)
 
 	def test_synchronous_completion_failure_does_not_cancel_new_local_output(self):
-		def completed():
+		def completed(_cancelled):
 			self.backend.output = "local NVDA"
 			raise RuntimeError("completion failed")
 
@@ -230,7 +230,7 @@ class SpeechControllerTests(unittest.TestCase):
 		def failed_cancel():
 			raise OSError("cancel failed")
 
-		self.controller.submit(self.a, 1, failed_start, lambda: self.finished.append("A"))
+		self.controller.submit(self.a, 1, failed_start, lambda _cancelled: self.finished.append("A"))
 		self.backend.cancel = failed_cancel
 		with self.assertRaises(ExceptionGroup) as caught:
 			self.controller.pump()
@@ -241,7 +241,7 @@ class SpeechControllerTests(unittest.TestCase):
 		self.submit(self.a, "A")
 		self.controller.pump()
 		self.controller.pause(self.a, True)
-		self.controller.cancel(self.a, 1)
+		self.controller.cancel(self.a)
 		self.submit(self.a, "A2", 2)
 		self.controller.pump()
 		self.assertEqual("A2", self.backend.output)
@@ -251,18 +251,9 @@ class SpeechControllerTests(unittest.TestCase):
 		self.submit(self.b, "B")
 		self.controller.pump()
 		self.controller.pause(self.b, True)
-		self.controller.cancel(self.b, 1)
+		self.controller.cancel(self.b)
 		self.submit(self.b, "B2", 2)
 		self.finish("A")
 		self.controller.pump()
 		self.assertEqual("B2", self.backend.output)
 		self.assertEqual([], self.backend.events)
-
-	def test_cancel_pending_request_keeps_same_owners_active_pause(self):
-		self.submit(self.a, "A")
-		self.submit(self.a, "A2", 2)
-		self.controller.pump()
-		self.controller.pause(self.a, True)
-		self.controller.cancel(self.a, 2)
-		self.assertEqual([("pause", "A", True)], self.backend.events)
-		self.assertEqual("A", self.backend.output)

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from abc import abstractmethod
+from collections import OrderedDict
 from collections.abc import Iterable, Iterator, Sequence
 from typing import Any, ClassVar
 
@@ -12,6 +13,7 @@ import driverHandler
 import queueHandler
 import winUser
 from autoSettingsUtils.driverSetting import DriverSetting
+from autoSettingsUtils.utils import StringParameterInfo
 from baseObject import AutoPropertyObject
 from logHandler import log
 from utils.security import isRunningOnSecureDesktop
@@ -69,6 +71,7 @@ class RemoteDriver(protocol.RemoteProtocolHandler, driverHandler.Driver):
 	def __init__(self, port="auto"):
 		super().__init__()
 		self._connected = False
+		self._knownSettings: set[str] = set()
 		for _portType, _portId, port, _portInfo in self._getTryPorts(port):  # noqa: B020
 			self._markPreRequestedAttributesPending()
 			try:
@@ -84,13 +87,17 @@ class RemoteDriver(protocol.RemoteProtocolHandler, driverHandler.Driver):
 				log.debugWarning("", exc_info=True)
 				continue
 			# Wait for RdPipe at the other end to send a XON
-			if self._safeWait(lambda: self._connected, self.timeout * 3):
+			if self._safeWait(self._isReady, self.timeout * 3):
 				break
 		else:
 			raise RuntimeError("No remote device found")
 
 		self.invalidateCache()
 		self._sessionDisconnectQueued = False
+
+	def _isReady(self) -> bool:
+		"""Whether the connection that is being opened can be used."""
+		return self._connected
 
 	def __getattribute__(self, name: str) -> Any:
 		getter = super().__getattribute__
@@ -132,6 +139,7 @@ class RemoteDriver(protocol.RemoteProtocolHandler, driverHandler.Driver):
 	def _startConnection(self):
 		"""Every XON announces a client that knows nothing of earlier connections."""
 		self._resetConnectionState()
+		self._knownSettings = set()
 		self._markPreRequestedAttributesPending()
 
 	def _onReceive(self, message: bytes):
@@ -150,9 +158,10 @@ class RemoteDriver(protocol.RemoteProtocolHandler, driverHandler.Driver):
 		super()._onReceive(message)
 
 	@protocol.attributeReceiver(protocol.GenericAttribute.SUPPORTED_SETTINGS, defaultValue=[])
-	def _incomingSupportedSettings(self, settings: Sequence[DriverSetting]):
-		for s in settings:
-			s.useConfig = False
+	def _incomingSupportedSettings(self, value: object) -> list[DriverSetting]:
+		settings = protocol.settings.decodeSettings(value)
+		# A value on its way may still belong to a setting of an earlier offer.
+		self._knownSettings.update(setting.id for setting in settings)
 		return settings
 
 	@_incomingSupportedSettings.updateCallback
@@ -176,8 +185,37 @@ class RemoteDriver(protocol.RemoteProtocolHandler, driverHandler.Driver):
 		)
 		return settings
 
-	_incoming_setting = protocol.AttributeReceiver(protocol.SETTING_ATTRIBUTE_PREFIX + "*")
-	_incoming_availableSettingValues = protocol.AttributeReceiver("available*s")
+	def _offeredSetting(self, settingId: str) -> DriverSetting | None:
+		settings = self._attributeValueProcessor.getValue(
+			protocol.GenericAttribute.SUPPORTED_SETTINGS,
+			fallBackToDefault=True,
+		)
+		return next((setting for setting in settings if setting.id == settingId), None)
+
+	@protocol.attributeReceiver(protocol.SETTING_ATTRIBUTE_PREFIX + "*")
+	def _incoming_setting(self, attribute: protocol.AttributeT, value: object) -> object:
+		settingId = attribute[len(protocol.SETTING_ATTRIBUTE_PREFIX) :]
+		if settingId not in self._knownSettings:
+			raise ValueError("Value of a setting that was not offered")
+		setting = self._offeredSetting(settingId)
+		# None stands for a setting the client does not let this side read.
+		if setting is not None and value is not None:
+			protocol.settings.checkValue(setting, value)
+		elif type(value) not in (type(None), bool, int, str):
+			raise ValueError("Value of a setting is not a plain value")
+		return value
+
+	@protocol.attributeReceiver("available*s")
+	def _incoming_availableSettingValues(
+		self,
+		attribute: protocol.AttributeT,
+		value: object,
+	) -> OrderedDict[str, StringParameterInfo]:
+		if not any(
+			protocol.settings.availableValuesName(settingId) == attribute for settingId in self._knownSettings
+		):
+			raise ValueError("Values of a setting that was not offered")
+		return protocol.settings.decodeAvailableValues(value)
 
 	@protocol.attributeSender(protocol.GenericAttribute.TIME_SINCE_INPUT)
 	def _outgoing_timeSinceInput(self) -> int:

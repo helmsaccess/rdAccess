@@ -47,8 +47,8 @@ class TestHello(ProtocolVersionTestCase):
 		self.handler._onReceive(speakLine(["hello"]))
 		self.assertEqual(self.handler.speaks, [["hello"]])
 
-	def test_protocol_version_is_three(self):
-		self.assertEqual(protocol.PROTOCOL_VERSION, 3)
+	def test_protocol_version_is_four(self):
+		self.assertEqual(protocol.PROTOCOL_VERSION, 4)
 
 	def test_hello_can_follow_a_connection_again(self):
 		self.handler._onReceive(helloLine(software="a"))
@@ -71,14 +71,14 @@ class TestHello(ProtocolVersionTestCase):
 	def test_a_refused_channel_is_not_detected_until_forgotten(self):
 		driverType = self.handler.driverType
 		self.assertFalse(protocol.isRefused(driverType))
-		self.handler._onReceive(helloLine(version=4, software="Orca Remote 9.0"))
+		self.handler._onReceive(helloLine(version=5, software="Orca Remote 9.0"))
 		self.assertTrue(protocol.isRefused(driverType))
 		self.assertFalse(protocol.isRefused(next(t for t in protocol.DriverType if t != driverType)))
 		protocol.forgetRefusals()
 		self.assertFalse(protocol.isRefused(driverType))
 
 	def test_newer_peer_version_asks_to_update_this_computer(self):
-		self.handler._onReceive(helloLine(version=4, software="Orca Remote 9.0"))
+		self.handler._onReceive(helloLine(version=5, software="Orca Remote 9.0"))
 		self.assertEqual(self.handler.disconnects, 1)
 		self.assertEqual(
 			self.shownMessages(),
@@ -95,7 +95,7 @@ class TestHello(ProtocolVersionTestCase):
 		log.records.clear()
 		self.handler._onReceive(helloLine(version=2, software="rdAccess 2.0.5-orca.23"))
 		(line,) = [m for level, m in log.records if level == "error" and "Incompatible peer" in m]
-		for part in ("version 2", "rdAccess 2.0.5-orca.23", "expected 3", "RD Access Orca Mod 0.0-test"):
+		for part in ("version 2", "rdAccess 2.0.5-orca.23", "expected 4", "RD Access Orca Mod 0.0-test"):
 			self.assertIn(part, line)
 
 	def test_nothing_is_handled_after_a_rejected_hello(self):
@@ -130,7 +130,7 @@ class TestHello(ProtocolVersionTestCase):
 				)
 
 	def test_newer_hello_without_valid_software_is_a_plain_protocol_error(self):
-		self.handler._onReceive(jsonLine("protocol_version", version=4, channel="NVDA-SPEECH"))
+		self.handler._onReceive(jsonLine("protocol_version", version=5, channel="NVDA-SPEECH"))
 		self.assertEqual(self.handler.disconnects, 1)
 		self.assertEqual(self.shownMessages(), [])
 
@@ -147,7 +147,7 @@ class TestHello(ProtocolVersionTestCase):
 				handler = Recorder()
 				self.addCleanup(handler.terminate)
 				handler._onReceive(
-					jsonLine("protocol_version", version=3, channel="NVDA-SPEECH", software=software)
+					jsonLine("protocol_version", version=4, channel="NVDA-SPEECH", software=software)
 				)
 				self.assertEqual(handler.disconnects, 1)
 				self.assertEqual(self.shownMessages(), [])
@@ -157,7 +157,7 @@ class TestHello(ProtocolVersionTestCase):
 		self.assertEqual(self.handler.disconnects, 0)
 
 	def test_hello_without_software_or_channel_is_a_protocol_error(self):
-		self.handler._onReceive(jsonLine("protocol_version", version=3))
+		self.handler._onReceive(jsonLine("protocol_version", version=4))
 		self.assertEqual(self.handler.disconnects, 1)
 		self.assertEqual(self.shownMessages(), [])
 
@@ -167,11 +167,11 @@ class TestHello(ProtocolVersionTestCase):
 		self.assertEqual(self.handler.speaks, [])
 
 	def test_attribute_before_hello_is_rejected(self):
-		self.handler._onReceive(jsonLine("attribute_value", attribute="language", value="de"))
+		self.handler._onReceive(jsonLine("attribute_value", attribute="setting_voice", value="de"))
 		self.assertEqual(self.handler.disconnects, 1)
 
 	def test_unknown_type_after_hello_is_rejected(self):
-		self.handler._onReceive(helloLine() + b'{"type": "ping"}\n')
+		self.handler._onReceive(helloLine() + b'{"type": "no_such_type"}\n')
 		self.assertEqual(self.handler.disconnects, 1)
 
 	def test_error_is_logged_without_payload(self):
@@ -195,7 +195,7 @@ class TestSendHello(unittest.TestCase):
 			json.loads(written),
 			{
 				"type": "protocol_version",
-				"version": 3,
+				"version": 4,
 				"channel": "NVDA-BRAILLE",
 				"software": "RD Access Orca Mod 0.0-test",
 			},
@@ -213,7 +213,6 @@ class TestSendHello(unittest.TestCase):
 			with self.subTest(name=name):
 				self.assertFalse(hasattr(protocol.RemoteProtocolHandler, name))
 		self.assertFalse(hasattr(protocol, "legacy"))
-		self.assertNotIn("PING", protocol.RdMessageType.__members__)
 
 
 class TestSendingBeforeTheDeviceIsOpen(unittest.TestCase):
@@ -225,7 +224,7 @@ class TestSendingBeforeTheDeviceIsOpen(unittest.TestCase):
 		del handler._dev
 		# A XON can be handled while the device is still being opened.
 		handler.sendHello()
-		handler.requestRemoteAttribute(protocol.SpeechAttribute.LANGUAGE)
+		handler.requestRemoteAttribute("setting_voice")
 		dev = FakeIo()
 		handler._attachDevice(dev)
 		handler.sendMessage(protocol.RdMessageType.CANCEL)

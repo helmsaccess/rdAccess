@@ -15,6 +15,7 @@ import speech
 import ui
 import winUser
 import wx
+from autoSettingsUtils.driverSetting import DriverSetting
 from driverHandler import Driver
 from extensionPoints import AccumulatingDecider
 from hwIo.ioThread import IoThread
@@ -76,6 +77,7 @@ class RemoteHandler[DriverT: Driver](protocol.RemoteProtocolHandler[namedPipe.Na
 		self._pendingSettings: protocol.PendingValueStore[protocol.AttributeT, typing.Any] = (
 			protocol.PendingValueStore()
 		)
+		self._knownSettings: set[str] = set()
 		self.initIo(ioThread, pipeName)
 
 		self._onConnected(True)
@@ -126,26 +128,47 @@ class RemoteHandler[DriverT: Driver](protocol.RemoteProtocolHandler[namedPipe.Na
 		self._remoteSessionhasFocus = None
 		self._applyRemoteCapsLockToggle()
 
-	@protocol.attributeSender(protocol.GenericAttribute.SUPPORTED_SETTINGS)
-	def _outgoing_supportedSettings(self, settings=None):
-		if not configuration.getDriverSettingsManagement():
-			return []
-		if settings is None:
-			settings = self._driver.supportedSettings
-		return settings
-
-	@protocol.attributeSender("available*s")
-	def _outgoing_availableSettingValues(self, attribute: protocol.AttributeT):
+	def _offeredSettings(self, driver: DriverT | None = None) -> dict[str, DriverSetting]:
+		"""The settings of the local driver the server may read and change at this moment."""
 		if not configuration.getDriverSettingsManagement():
 			return {}
-		return getattr(self._driver, attribute)
+		if driver is None:
+			driver = self._driver
+		return {s.id: s for s in driver.supportedSettings if not s.id.startswith("_")}
 
-	_incoming_setting = protocol.AttributeReceiver(protocol.SETTING_ATTRIBUTE_PREFIX + "*")
+	@protocol.attributeSender(protocol.GenericAttribute.SUPPORTED_SETTINGS)
+	def _outgoing_supportedSettings(self, driver: DriverT | None = None) -> list:
+		settings = self._offeredSettings(driver)
+		# A request on its way may still name a setting of an earlier offer.
+		self._knownSettings.update(settings)
+		return protocol.settings.encodeSettings(settings.values())
+
+	@protocol.attributeSender("available*s")
+	def _outgoing_availableSettingValues(self, attribute: protocol.AttributeT) -> dict:
+		if not any(protocol.settings.availableValuesName(name) == attribute for name in self._knownSettings):
+			raise protocol.ProtocolError("Request for the values of a setting that was not offered")
+		for name, setting in self._offeredSettings().items():
+			if protocol.settings.availableValuesName(name) == attribute and protocol.settings.isListSetting(
+				setting,
+			):
+				return protocol.settings.encodeAvailableValues(getattr(self._driver, attribute))
+		return {}
+
+	def _knownSetting(self, attribute: protocol.AttributeT) -> str:
+		name = attribute[len(protocol.SETTING_ATTRIBUTE_PREFIX) :]
+		if name not in self._knownSettings:
+			raise protocol.ProtocolError("Setting that was not offered")
+		return name
+
+	@protocol.attributeReceiver(protocol.SETTING_ATTRIBUTE_PREFIX + "*")
+	def _incoming_setting(self, attribute: protocol.AttributeT, value: object) -> object:
+		self._knownSetting(attribute)
+		if type(value) not in (bool, int, str):
+			raise ValueError("Value of a setting is not a plain value")
+		return value
 
 	@_incoming_setting.updateCallback
 	def _queueIncomingSettingOnDriver(self, attribute: protocol.AttributeT, value: typing.Any):
-		if not configuration.getDriverSettingsManagement():
-			return
 		if self._pendingSettings.push(attribute, value):
 			self._queueFunctionOnMainThread(self._applyPendingSettings)
 
@@ -153,17 +176,38 @@ class RemoteHandler[DriverT: Driver](protocol.RemoteProtocolHandler[namedPipe.Na
 		self._pendingSettings.drain(self._setIncomingSettingOnDriver)
 
 	def _setIncomingSettingOnDriver(self, attribute: protocol.AttributeT, value: typing.Any):
+		"""Type, range and permission are checked against the driver as it is now."""
 		name = attribute[len(protocol.SETTING_ATTRIBUTE_PREFIX) :]
+		setting = self._offeredSettings().get(name)
+		if setting is None:
+			return
+		try:
+			protocol.settings.checkValue(setting, value)
+		except ValueError:
+			log.warning("Remote value does not fit the local setting")
+			return
+		if protocol.settings.isListSetting(setting) and value not in getattr(
+			self._driver,
+			protocol.settings.availableValuesName(name),
+		):
+			return
+		self._setDriverSetting(name, value)
+
+	def _setDriverSetting(self, name: str, value: typing.Any):
 		setattr(self._driver, name, value)
 
 	@protocol.attributeSender(protocol.SETTING_ATTRIBUTE_PREFIX + "*")
-	def _outgoing_setting(self, attribute: protocol.AttributeT):
-		if not configuration.getDriverSettingsManagement():
+	def _outgoing_setting(self, attribute: protocol.AttributeT) -> object:
+		name = self._knownSetting(attribute)
+		if name not in self._offeredSettings():
 			return None
 		pending = self._pendingSettings.get(attribute, _MISSING)
 		if pending is not _MISSING:
 			return pending
-		name = attribute[len(protocol.SETTING_ATTRIBUTE_PREFIX) :]
+		value = self._getDriverSetting(name)
+		return value if type(value) in (bool, int, str) else None
+
+	def _getDriverSetting(self, name: str) -> object:
 		return getattr(self._driver, name)
 
 	_remoteProcessHasFocus: bool
@@ -191,10 +235,11 @@ class RemoteHandler[DriverT: Driver](protocol.RemoteProtocolHandler[namedPipe.Na
 		self.requestRemoteAttribute(attribute)
 		return False
 
-	_incoming_timeSinceInput = protocol.AttributeReceiver(
-		protocol.GenericAttribute.TIME_SINCE_INPUT,
-		defaultValue=False,
-	)
+	@protocol.attributeReceiver(protocol.GenericAttribute.TIME_SINCE_INPUT, defaultValue=False)
+	def _incoming_timeSinceInput(self, value: object) -> int:
+		if type(value) is not int or value < 0:
+			raise ValueError("Invalid time since input")
+		return value
 
 	@_incoming_timeSinceInput.updateCallback
 	def _post_timeSinceInput(self, attribute: protocol.AttributeT, value: int):
@@ -206,13 +251,15 @@ class RemoteHandler[DriverT: Driver](protocol.RemoteProtocolHandler[namedPipe.Na
 	def _handleRemoteSessionGainFocus(self):
 		return
 
-	_incoming_capsLockToggle = protocol.AttributeReceiver(
-		protocol.GenericAttribute.CAPS_LOCK_TOGGLE,
-		defaultValue=None,
-	)
+	@protocol.attributeReceiver(protocol.GenericAttribute.CAPS_LOCK_TOGGLE, defaultValue=None)
+	def _incoming_capsLockToggle(self, value: object) -> bool | None:
+		# A server that does not know the state reports None.
+		if value is not None and type(value) is not bool:
+			raise ValueError("Invalid caps lock state")
+		return value
 
 	@_incoming_capsLockToggle.updateCallback
-	def _post_capsLockToggle(self, attribute: protocol.AttributeT, _value: bool):
+	def _post_capsLockToggle(self, attribute: protocol.AttributeT, _value: bool | None):
 		assert attribute == protocol.GenericAttribute.CAPS_LOCK_TOGGLE
 		self._queueFunctionOnMainThread(self._applyRemoteCapsLockToggle)
 
@@ -243,10 +290,7 @@ class RemoteHandler[DriverT: Driver](protocol.RemoteProtocolHandler[namedPipe.Na
 	# driver is positional-only: subclasses rename it (display/synth) to match the keyword
 	# used by the braille.displayChanged / synthChanged extension points they register with.
 	def _handleDriverChanged(self, driver: DriverT, /):
-		self._attributeSenderStore(
-			protocol.GenericAttribute.SUPPORTED_SETTINGS,
-			settings=driver.supportedSettings,
-		)
+		self._attributeSenderStore(protocol.GenericAttribute.SUPPORTED_SETTINGS, driver=driver)
 
 	def terminate(self):
 		if not self._isSecureDesktopHandler:

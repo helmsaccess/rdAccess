@@ -6,6 +6,9 @@
 Create, use and close this adapter on NVDA's main thread. The caller must keep
 one shared adapter for all remote speech connections, not one per connection.
 
+The adapter also owns the one voice a server may ask for: there is only one
+synthesizer, whichever connection speaks.
+
 Dispatch never waits for a timer when work may be startable. submit, cancel and
 pause are reached from an event queue item and pump inline. Everything that runs
 below a speech manager callback, inside a pump or outside the event queue only
@@ -17,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+import config
 import core
 import queueHandler
 import speech
@@ -28,7 +32,8 @@ from speech.priorities import Spri
 from speech.types import SpeechSequence
 
 from .protocol.speech import remapIndexesToCallbacks
-from .protocol.speechController import RemoteSpeechController
+from .protocol.speechController import RemoteSpeechController, SpeechRequest, SpeechWork
+from .protocol.voiceSelection import HostVoice
 
 
 class NativeSpeechBackend:
@@ -55,6 +60,8 @@ class NativeSpeechBackend:
 class NativeSpeechAdapter:
 	def __init__(self) -> None:
 		self._controller = RemoteSpeechController(NativeSpeechBackend())
+		self._hostVoice = HostVoice(self._onLocalVoiceNeeded)
+		self._voiceRequest: SpeechRequest[SpeechWork] | None = None
 		self._submission: SpeechSequence | None = None
 		self._timer: wx.CallLater | None = None
 		self._closed = False
@@ -67,23 +74,40 @@ class NativeSpeechAdapter:
 		synthDriverHandler.synthChanged.register(self._onSynthChanged)
 		synthDriverHandler.synthIndexReached.register(self._onSynthProgress)
 		synthDriverHandler.synthDoneSpeaking.register(self._onSynthProgress)
+		# NVDA stores the driver's current voice at these two points; be the first to hear of them.
+		for action in (config.pre_configProfileSwitch, config.pre_configSave):
+			action.register(self._onLocalVoiceNeeded)
+			action.moveToEnd(self._onLocalVoiceNeeded, last=False)
 
 	def submit(
 		self,
 		owner: object,
 		utterance: int,
-		prepare: Callable[[], SpeechSequence],
-		onIndex: Callable[[int], None],
+		prepare: Callable[[], tuple[SpeechSequence, str | None]],
+		onMark: Callable[[int], None],
+		onDone: Callable[[bool], None],
 	) -> None:
+		""":param prepare: Returns the sequence, empty if nothing of it can be heard,
+			and the voice to speak it with, None for the local one.
+		:param onDone: Called once with whether the utterance was not spoken completely.
+		"""
 		if self._closed:
 			raise RuntimeError("Remote speech adapter is closed")
 
 		def start(done: Callable[[], None]) -> None:
-			sequence = prepare()
-			# Voice preparation may trigger native speech or a synthesizer change.
+			sequence, voice = prepare()
+			# Preparation may trigger native speech or a synthesizer change.
 			# Never submit a request whose ownership ended during that operation.
 			if not self._controller.isActive(request):
 				return
+			if not sequence:
+				# Nothing to hear: it ends in its turn, after every earlier utterance.
+				done()
+				self._queuePump()
+				return
+			synth = synthDriverHandler.getSynth()
+			if voice is not None and synth is not None and self._hostVoice.apply(synth, voice):
+				self._voiceRequest = request
 
 			def reached(index: int) -> None:
 				# Runs inside SpeechManager._handleIndex, which still owns its queue.
@@ -94,38 +118,67 @@ class NativeSpeechAdapter:
 					if index == 0:
 						done()
 					else:
-						onIndex(index)
+						onMark(index)
 				finally:
 					self._callbackDepth -= 1
 					if index == 0:
 						# Start the next request once the manager has returned.
 						self._queuePump()
 
-			prepared = remapIndexesToCallbacks(sequence, reached)
-			self._submission = prepared
-			try:
-				state = speech.speech._speechState
-				if state is None:
-					raise RuntimeError("NVDA speech is not initialized")
-				if state.isPaused:
-					speech.pauseSpeech(False)
-					# Pause observers may queue native speech or replace the synth.
-					if not self._controller.isActive(request):
-						return
-				state.isPaused = False
-				state.beenCanceled = False
-				speech.speech._manager.speak(prepared, priority=Spri.NORMAL)
-			finally:
-				self._submission = None
+			self._handOver(request, remapIndexesToCallbacks(sequence, reached))
 
-		request = self._controller.submit(owner, utterance, start, lambda: onIndex(0))
+		def finished(cancelled: bool) -> None:
+			if self._voiceRequest is request:
+				self._voiceRequest = None
+				try:
+					self._hostVoice.restore()
+				except Exception:
+					log.warning("Local voice could not be restored")
+			onDone(cancelled)
+
+		request = self._controller.submit(owner, utterance, start, finished)
 		self._requestPump()
 
-	def cancel(self, owner: object, utterance: int | None = None) -> bool:
+	def _handOver(self, request: SpeechRequest[SpeechWork], prepared: SpeechSequence) -> None:
+		"""Give the sequence of the active request to NVDA's speech manager."""
+		self._submission = prepared
 		try:
-			return self._controller.cancel(owner, utterance)
+			state = speech.speech._speechState
+			if state is None:
+				raise RuntimeError("NVDA speech is not initialized")
+			if state.isPaused:
+				speech.pauseSpeech(False)
+				# Pause observers may queue native speech or replace the synth.
+				if not self._controller.isActive(request):
+					return
+			state.isPaused = False
+			state.beenCanceled = False
+			speech.speech._manager.speak(prepared, priority=Spri.NORMAL)
+		finally:
+			self._submission = None
+
+	def cancel(self, owner: object) -> None:
+		try:
+			self._controller.cancel(owner)
 		finally:
 			self._requestPump()
+
+	def localVoice(self, synth: synthDriverHandler.SynthDriver) -> str:
+		"""The voice of the synthesizer as the user set it, also while a server's voice speaks."""
+		return self._hostVoice.localVoice(synth)
+
+	def restoreLocalVoice(self) -> None:
+		"""End an utterance that speaks with a server's voice, before the voice is changed or stored."""
+		if self._hostVoice.applied:
+			self._controller.interrupt()
+			self._queuePump()
+
+	def _onLocalVoiceNeeded(self) -> None:
+		self._callbackDepth += 1
+		try:
+			self.restoreLocalVoice()
+		finally:
+			self._callbackDepth -= 1
 
 	def pause(self, owner: object, switch: bool) -> None:
 		self._controller.pause(owner, switch)
@@ -142,7 +195,7 @@ class NativeSpeechAdapter:
 		if speechSequence is not self._submission:
 			self._callbackDepth += 1
 			try:
-				self._controller.localSpeechQueued()
+				self._controller.interrupt()
 			finally:
 				self._callbackDepth -= 1
 				# Native speech is about to occupy the backend: only the retry poll applies.
@@ -220,6 +273,8 @@ class NativeSpeechAdapter:
 		synthDriverHandler.synthChanged.unregister(self._onSynthChanged)
 		synthDriverHandler.synthIndexReached.unregister(self._onSynthProgress)
 		synthDriverHandler.synthDoneSpeaking.unregister(self._onSynthProgress)
+		config.pre_configProfileSwitch.unregister(self._onLocalVoiceNeeded)
+		config.pre_configSave.unregister(self._onLocalVoiceNeeded)
 		if self._timer is not None:
 			self._timer.Stop()
 			self._timer = None
@@ -236,13 +291,23 @@ def getSharedAdapter() -> NativeSpeechAdapter:
 	return _sharedAdapter
 
 
-def cancelShared(owner: object, utterance: int | None = None) -> bool:
-	return _sharedAdapter.cancel(owner, utterance) if _sharedAdapter is not None else False
+def cancelShared(owner: object) -> None:
+	if _sharedAdapter is not None:
+		_sharedAdapter.cancel(owner)
 
 
 def pauseShared(owner: object, switch: bool) -> None:
+	# Also before the first utterance: a paused connection must not begin to speak.
+	getSharedAdapter().pause(owner, switch)
+
+
+def localVoiceShared(synth: synthDriverHandler.SynthDriver) -> str:
+	return _sharedAdapter.localVoice(synth) if _sharedAdapter is not None else synth.voice
+
+
+def restoreLocalVoiceShared() -> None:
 	if _sharedAdapter is not None:
-		_sharedAdapter.pause(owner, switch)
+		_sharedAdapter.restoreLocalVoice()
 
 
 def retireSharedOwner(owner: object) -> None:

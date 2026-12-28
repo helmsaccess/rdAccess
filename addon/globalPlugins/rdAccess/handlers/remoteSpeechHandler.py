@@ -2,9 +2,12 @@
 # Copyright 2023 Leonard de Ruijter <alderuijter@gmail.com>
 # License: GNU General Public License version 2.0 or later
 
+import os.path
 import typing
 
 import characterProcessing
+import config
+import globalVars
 import keyLabels
 import languageHandler
 import nvwave
@@ -14,37 +17,38 @@ import tones
 import wx
 from hwIo.ioThread import IoThread
 from logHandler import log
-from speech.commands import CharacterModeCommand, LangChangeCommand, PitchCommand
 from speech.types import SpeechSequence
 
 from ._remoteHandler import RemoteHandler
 
 if typing.TYPE_CHECKING:
 	from ....lib import configuration, protocol, speechAdapter
-	from ....lib.protocol import speechText, voiceSelection
+	from ....lib.protocol import speechClient, speechText
 else:
 	import addonHandler
 
 	addon: addonHandler.Addon = addonHandler.getCodeAddon()
 	configuration = addon.loadModule("lib.configuration")
 	speechText = addon.loadModule("lib.protocol.speechText")
-	voiceSelection = addon.loadModule("lib.protocol.voiceSelection")
+	speechClient = addon.loadModule("lib.protocol.speechClient")
 	protocol = addon.loadModule("lib.protocol")
 	speechAdapter = addon.loadModule("lib.speechAdapter")
+
+speechMessages = protocol.speechMessages
 
 
 class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 	driverType = protocol.DriverType.SPEECH
 
 	def __init__(self, ioThread: IoThread, pipeName: str):
-		self._voiceSelection = voiceSelection.VoiceSelection()
 		self._sessionReady = False
 		self._speechTerminated = False
-		self._utterances = protocol.utterances.SpeechUtterances()
+		self._output: speechMessages.Output | None = None
+		self._utterances = speechClient.OpenUtterances(self._sendSpeechMessage)
 		super().__init__(ioThread, pipeName)
 		synthDriverHandler.synthChanged.register(self._handleDriverChanged)
 		# The inherited connection notifications are already queued with wx.CallAfter.
-		# Then cross NVDA's FIFO event queue before accepting initial remote speech.
+		# Then cross NVDA's FIFO event queue before telling the server that it may speak.
 		wx.CallAfter(self._queueFunctionOnMainThread, self._markSessionReady)
 
 	def _queueFunctionOnMainThread(
@@ -62,15 +66,32 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 		super()._queueFunctionOnMainThread(whileConnected, *args, **kwargs)
 
 	def _markSessionReady(self):
+		self._sessionReady = True
+		self._refreshOutput()
+
+	def _refreshOutput(self, synth: synthDriverHandler.SynthDriver | None = None):
+		"""Tell the server what this computer can speak, if that is new. Runs on the main thread."""
+		if not self._sessionReady or self._speechTerminated:
+			return
+		output = speechClient.describeOutput(
+			synth or self._driver,
+			speech.getCurrentLanguage(),
+			config.conf["speech"]["autoLanguageSwitching"],  # type: ignore
+			# A voice of the server changes the driver for a moment, which needs the permission.
+			configuration.getDriverSettingsManagement(),
+		)
+		if output != self._output:
+			self._output = output
+			self._sendSpeechMessage(output)
+
+	def _sendSpeechMessage(self, message: speechMessages.ClientMessage):
 		if self._speechTerminated:
 			return
-		# The server queries readiness on the I/O thread. Nothing is sent unsolicited,
-		# so a late false response cannot race a main-thread true notification.
-		self._sessionReady = True
-
-	@protocol.attributeSender("speechSessionReady")
-	def _outgoing_speechSessionReady(self) -> bool:
-		return self._sessionReady
+		messageType, fields = speechMessages.messageFields(message)
+		try:
+			self.sendMessage(messageType, **fields)
+		except OSError:
+			log.warning("Error sending speech message", exc_info=True)
 
 	def terminate(self):
 		self._speechTerminated = True
@@ -86,263 +107,143 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 		assert synth is not None
 		return synth
 
-	@protocol.attributeSender(protocol.SpeechAttribute.SUPPORTED_COMMANDS)
-	def _outgoing_supportedCommands(self, commands=None):
-		if commands is None:
-			commands = self._driver.supportedCommands
-		return commands
-
-	@protocol.attributeSender(protocol.SpeechAttribute.LANGUAGE)
-	def _outgoing_language(self, language: str | None = None) -> str | None:
-		if language is None:
-			language = self._driver.language
-		return language
-
-	@protocol.attributeSender(protocol.SpeechAttribute.AVAILABLE_LANGUAGES)
-	def _outgoing_availableLanguages(
-		self,
-		languages: list[str | None] | None = None,
-	) -> list[str | None]:
-		if languages is None:
-			languages = self._getAvailableLanguages(self._driver)
-		return languages
-
-	@staticmethod
-	def _getAvailableLanguages(synth: synthDriverHandler.SynthDriver) -> list[str | None]:
-		try:
-			languages = synth.availableLanguages
-		except NotImplementedError:
-			languages = {synth.language}
-		return protocol.speech.encodeAvailableLanguages(languages)
+	def _handleMessage(self, messageType: protocol.RdMessageType, kwargs: dict[str, typing.Any]):
+		if messageType in protocol.ATTRIBUTE_MESSAGES and not protocol.isSpeechAttribute(
+			kwargs.get("attribute"),
+		):
+			raise protocol.ProtocolError("Attribute that the speech channel does not have")
+		super()._handleMessage(messageType, kwargs)
 
 	@protocol.commandHandler(protocol.RdMessageType.SPEAK)
-	def _command_speak(
-		self,
-		sequence: SpeechSequence,
-		utterance: int,
-		punctuation: object = None,
-		kind: str | None = None,
-		voice: str | None = None,
-		voiceDefault: bool = False,
-	):
-		if type(voiceDefault) is not bool or (voiceDefault and voice is not None):
-			raise protocol.ProtocolError("Invalid default voice flag")
-		if voice is not None and (not isinstance(voice, str) or not 0 < len(voice) <= 512):
-			raise protocol.ProtocolError("Invalid voice identifier")
-		if kind not in (None, "key", "character"):
-			raise protocol.ProtocolError("Invalid speech kind")
-		if type(utterance) is not int:
-			raise protocol.ProtocolError("Invalid speech utterance identifier")
-		try:
-			protocol.utterances.SpeechUtterances.validate(utterance)
-			punctuationLevel = speechText.punctuation(punctuation)
-			if kind == "key":
-				# Reject malformed labels on the protocol thread, before scheduling speech.
-				for item in sequence:
-					if isinstance(item, str):
-						speechText.keyParts(item)
-		except ValueError as e:
-			raise protocol.ProtocolError("Invalid speech field") from e
-		self._queueFunctionOnMainThread(
-			self._speak,
-			sequence,
-			utterance,
-			punctuationLevel,
-			kind == "key",
-			kind == "character",
-			voice,
-			voiceDefault,
-			_immediate=True,
-		)
+	def _command_speak(self, **fields: object):
+		message = speechMessages.parseHostMessage(protocol.RdMessageType.SPEAK, fields)
+		assert isinstance(message, speechMessages.Speak)
+		self._utterances.open(message.utterance)
+		self._queueFunctionOnMainThread(self._speak, message, _immediate=True)
 
-	def _speak(
-		self,
-		sequence: SpeechSequence,
-		utterance: int,
-		punctuation: str | None = None,
-		key: bool = False,
-		character: bool = False,
-		voice: str | None = None,
-		voiceDefault: bool = False,
-	):
-		def prepare() -> SpeechSequence:
-			if self._speechTerminated:
-				raise RuntimeError("Remote speech connection is closed")
-			return self._prepareSpeechSequence(
-				sequence,
-				utterance,
-				punctuation,
-				key,
-				character,
-				voice,
-				voiceDefault,
-			)
-
+	def _speak(self, message: speechMessages.Speak):
+		utterance = message.utterance
+		if not self._utterances.isOpen(utterance):
+			# Cancelled before its turn on the main thread came.
+			return
 		try:
 			speechAdapter.getSharedAdapter().submit(
 				self,
 				utterance,
-				prepare,
-				lambda index: self._sendIndex(index, utterance),
+				lambda: self._prepare(message),
+				lambda mark: self._utterances.progress(utterance, mark),
+				lambda cancelled: self._utterances.done(utterance, cancelled),
 			)
 		except (BufferError, RuntimeError):
 			log.warning("Remote speech queue rejected request")
-			self._sendIndex(0, utterance)
+			self._utterances.done(utterance, True)
 
-	def _prepareSpeechSequence(
-		self,
-		sequence: SpeechSequence,
-		utterance: int,
-		punctuation: str | None = None,
-		key: bool = False,
-		character: bool = False,
-		voice: str | None = None,
-		voiceDefault: bool = False,
-	) -> SpeechSequence:
-		if (voice is not None or voiceDefault) and not self._selectVoice(voice):
-			raise ValueError("Requested voice is unavailable")
-		if punctuation is not None or key or character:
-			level = getattr(characterProcessing.SymbolLevel, (punctuation or "none").upper())
-			defaultLanguage = (
-				languageHandler.normalizeLanguage(speech.getCurrentLanguage()) or speech.getCurrentLanguage()
-			)
-			language = defaultLanguage
-			characterMode = False
-			processed: SpeechSequence = []
-			for item in sequence:
-				if isinstance(item, LangChangeCommand):
-					language = (
-						languageHandler.normalizeLanguage(item.lang) if item.lang else None
-					) or defaultLanguage
-					# Native NVDA speech resolves language resets before reaching a synth.
-					# OneCore requires a real locale; it cannot consume LangChangeCommand(None).
-					if item.lang != language:
-						item = LangChangeCommand(language)
-				elif isinstance(item, CharacterModeCommand):
-					characterMode = item.state
-				if isinstance(item, str) and character:
-					# Let NVDA select native spelling or its synth-independent fallback.
-					processed.extend(speech.getSpellingSpeech(item, locale=language, endsUtterance=False))
-					continue
-				if isinstance(item, str) and key:
-					labels = []
-					for part in speechText.keyParts(item):
-						if len(part) == 1:
-							labels.append(characterProcessing.processSpeechSymbol(language, part))
-						else:
-							labels.append(keyLabels.localizedKeyLabels.get(part, part))
-					processed.extend([CharacterModeCommand(False)] if characterMode else [])
-					processed.append(" ".join(labels) + speech.speech.CHUNK_SEPARATOR)
-					processed.extend([CharacterModeCommand(True)] if characterMode else [])
-					continue
-				if isinstance(item, str) and characterMode and len(item) == 1:
-					# NVDA spelling names symbols before enabling synth character mode.
-					# A named symbol must be spoken as a word, never spelled letter by letter.
-					name = characterProcessing.processSpeechSymbol(language, item)
-					if name != item:
-						processed.extend([
-							CharacterModeCommand(False),
-							name + speech.speech.CHUNK_SEPARATOR,
-							CharacterModeCommand(True),
-						])
-						continue
-				if isinstance(item, str) and not characterMode:
-					item = speech.processText(language, item, level) + speech.speech.CHUNK_SEPARATOR
-				processed.append(item)
-			sequence = processed
-		self._utterances.begin(utterance)
-		pitchChange = configuration.getIncomingSpeechPitchChange(fromCache=True)
-		if pitchChange != 0 and PitchCommand in self._driver.supportedCommands:
-			sequence = [PitchCommand(offset=pitchChange), *sequence, PitchCommand()]
-		return sequence
-
-	def _selectVoice(self, voice: str | None) -> bool:
-		try:
-			return self._voiceSelection.select(
-				self._driver, voice, configuration.getDriverSettingsManagement()
-			)
-		except Exception:
-			log.warning("Voice selection failed")
-			return False
-
-	def _sendIndex(self, index: int, utterance: int):
-		if index == 0:
-			self._utterances.finish(utterance)
+	def _prepare(self, message: speechMessages.Speak) -> tuple[SpeechSequence, str | None]:
 		if self._speechTerminated:
-			return
-		try:
-			self.sendMessage(protocol.RdMessageType.INDEX, index=index, utterance=utterance)
-		except OSError:
-			log.warning("Error sending index", exc_info=True)
+			raise RuntimeError("Remote speech connection is closed")
+		self._refreshOutput()
+		output = self._output
+		assert output is not None
+		language = speech.getCurrentLanguage()
+		local = speechClient.LocalSpeech(
+			synth=self._driver,
+			languages=output.languages,
+			defaultLanguage=languageHandler.normalizeLanguage(language) or language,
+			pitchRaise=configuration.getIncomingSpeechPitchChange(fromCache=True),
+			processText=self._processText,
+			spell=self._spell,
+			keyName=self._keyName,
+		)
+		voice = speechClient.chooseVoice(message, output)
+		if log.isEnabledFor(log.DEBUG):
+			unused = ", voice of the server not used" if message.voice is not None and voice is None else ""
+			log.debug(
+				f"Remote utterance {message.utterance}: language {message.language}, "
+				f"voice {voice or 'local'}{unused}, {message.by}",
+			)
+		return speechClient.buildSequence(message, local), voice
+
+	@staticmethod
+	def _processText(language: str, text: str, punctuation: str) -> str:
+		level = getattr(characterProcessing.SymbolLevel, punctuation.upper())
+		return speech.processText(language, text, level) + speech.speech.CHUNK_SEPARATOR
+
+	def _spell(self, text: str, language: str, capitals: str | None) -> SpeechSequence:
+		# The public function reads NVDA's own settings for capitals; here the server decides.
+		sequence = speech.speech._getSpellingSpeechWithoutCharMode(
+			text,
+			language,
+			useCharacterDescriptions=False,
+			sayCapForCapitals=capitals == "spell",
+			capPitchChange=0,
+			beepForCapitals=capitals == "icon",
+			endsUtterance=False,
+		)
+		if config.conf["speech"][self._driver.name]["useSpellingFunctionality"]:  # type: ignore
+			sequence = speech.speech._getSpellingSpeechAddCharMode(sequence)
+		return [item + speech.speech.CHUNK_SEPARATOR if isinstance(item, str) else item for item in sequence]
+
+	@staticmethod
+	def _keyName(text: str, language: str) -> str:
+		labels = []
+		for part in speechText.keyParts(text):
+			if len(part) == 1:
+				labels.append(characterProcessing.processSpeechSymbol(language, part))
+			else:
+				labels.append(keyLabels.localizedKeyLabels.get(part, part))
+		return " ".join(labels) + speech.speech.CHUNK_SEPARATOR
 
 	@protocol.commandHandler(protocol.RdMessageType.CANCEL)
-	def _command_cancel(self, utterance: int | None = None):
-		if utterance is not None:
-			try:
-				protocol.utterances.SpeechUtterances.validate(utterance)
-			except ValueError as e:
-				raise protocol.ProtocolError("Invalid speech utterance identifier") from e
-		self._queueFunctionOnMainThread(self._cancel, utterance, _immediate=True)
+	def _command_cancel(self, **fields: object):
+		speechMessages.parseHostMessage(protocol.RdMessageType.CANCEL, fields)
+		# The answer does not wait for the main thread or the synthesizer.
+		self._utterances.cancelAll()
+		self._queueFunctionOnMainThread(speechAdapter.cancelShared, self, _immediate=True)
 
-	def _cancel(self, utterance: int | None = None):
-		if not speechAdapter.cancelShared(self, utterance) and utterance is not None:
-			# A late cancel still needs an acknowledgment, but cannot cancel another
-			# connection or native speech merely because its own request has ended.
-			self._sendIndex(0, utterance)
+	@protocol.commandHandler(protocol.RdMessageType.PAUSE)
+	def _command_pause(self, **fields: object):
+		message = speechMessages.parseHostMessage(protocol.RdMessageType.PAUSE, fields)
+		assert isinstance(message, speechMessages.Pause)
+		self._queueFunctionOnMainThread(speechAdapter.pauseShared, self, message.on, _immediate=True)
 
-	@protocol.commandHandler(protocol.RdMessageType.PAUSE_SPEECH)
-	def _command_pause(self, switch: bool):
-		if type(switch) is not bool:
-			raise protocol.ProtocolError("Invalid pause switch")
-		self._queueFunctionOnMainThread(self._pause, switch, _immediate=True)
-
-	def _pause(self, switch: bool):
-		speechAdapter.pauseShared(self, switch)
+	@protocol.commandHandler(protocol.RdMessageType.PING)
+	def _command_ping(self, **fields: object):
+		speechMessages.parseHostMessage(protocol.RdMessageType.PING, fields)
+		self._sendSpeechMessage(speechMessages.Pong())
+		# NVDA does not tell when the voice or the language switching changes.
+		self._queueFunctionOnMainThread(self._refreshOutput)
 
 	@protocol.commandHandler(protocol.RdMessageType.TONE)
-	def _command_beep(self, hz: float, length: int, left: int = 50, right: int = 50):
-		if (
-			type(hz) not in (int, float)
-			or type(length) is not int
-			or type(left) is not int
-			or type(right) is not int
-		):
-			raise protocol.ProtocolError("Invalid tone fields")
+	def _command_tone(self, **fields: object):
+		tone = speechMessages.parseHostMessage(protocol.RdMessageType.TONE, fields)
+		assert isinstance(tone, speechMessages.Tone)
 		# Tones are always asynchronous
-		tones.beep(hz, length, left, right)
+		tones.beep(tone.hertz, tone.milliseconds, tone.left, tone.right)
 
-	@protocol.commandHandler(protocol.RdMessageType.WAVE)
-	def _command_playWaveFile(
-		self,
-		fileName: str,
-		asynchronous: bool = True,
-		isSpeechWaveFileCommand: bool = False,
-	):
-		if (
-			not isinstance(fileName, str)
-			or not fileName
-			or type(asynchronous) is not bool
-			or type(isSpeechWaveFileCommand) is not bool
-		):
-			raise protocol.ProtocolError("Invalid wave fields")
-		# Ensure the wave plays asynchronous.
-		nvwave.playWaveFile(fileName, asynchronous=True, isSpeechWaveFileCommand=isSpeechWaveFileCommand)
+	@protocol.commandHandler(protocol.RdMessageType.SOUND)
+	def _command_sound(self, **fields: object):
+		sound = speechMessages.parseHostMessage(protocol.RdMessageType.SOUND, fields)
+		assert isinstance(sound, speechMessages.Sound)
+		# The name only selects one of NVDA's own files; it never becomes a path of the server.
+		if sound.name in speechClient.SOUNDS:
+			path = os.path.join(globalVars.appDir, "waves", f"{sound.name}.wav")
+			nvwave.playWaveFile(path, asynchronous=True)
 
 	def _handleDriverChanged(self, synth: synthDriverHandler.SynthDriver):
-		# Permission changes also refresh these attributes on the same driver.
-		# They do not stop speech and must not finish its correlated request.
-		# Active-request completion on synthesizer replacement belongs to the
-		# shared adapter, which rejects pending work too, exactly once.
-		super()._handleDriverChanged(synth)
-		self._attributeSenderStore(
-			protocol.SpeechAttribute.SUPPORTED_COMMANDS,
-			commands=synth.supportedCommands,
-		)
-		self._attributeSenderStore(protocol.SpeechAttribute.LANGUAGE, language=synth.language)
-		self._attributeSenderStore(
-			protocol.SpeechAttribute.AVAILABLE_LANGUAGES,
-			languages=self._getAvailableLanguages(synth),
-		)
+		# Permission changes arrive here too, for the same driver. Nothing is sent
+		# unasked on this channel but the new output; the server asks for the settings again.
+		# Ending the open utterances on a replaced synthesizer belongs to the shared adapter.
+		self._output = None
+		self._refreshOutput(synth)
+
+	def _getDriverSetting(self, name: str) -> object:
+		if name == "voice":
+			return speechAdapter.localVoiceShared(self._driver)
+		return super()._getDriverSetting(name)
+
+	def _setDriverSetting(self, name: str, value: typing.Any):
+		speechAdapter.restoreLocalVoiceShared()
+		super()._setDriverSetting(name, value)
 
 	@staticmethod
 	def closeSharedAdapter() -> None:
