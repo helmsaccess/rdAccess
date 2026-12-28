@@ -42,7 +42,8 @@ Sprache von Orca auf dem Remotecomputer:
 * Jede Äußerung hat eine eigene Kennung. Fortschrittsmarken, Ende und Abbruch werden der richtigen Äußerung zugeordnet.
 * Der Client meldet, wann er sprechen kann, damit die ersten Ansagen nach dem Verbinden nicht verloren gehen.
 * Satzzeichenstufe, Tastennamen und einzelne Zeichen verarbeitet NVDA in der Sprache des Textes wie seine eigene Sprachausgabe.
-* Orca kann eine NVDA-Stimme wählen oder NVDAs aktueller Stimme folgen.
+* Gesprochen wird mit Geschwindigkeit, Tonhöhe und Lautstärke Ihres Synthesizers. Orca sendet nur, wie weit seine Werte vom gespeicherten globalen Stimmensatz des Remotecomputers abweichen; NVDA addiert diesen Unterschied zu Ihren Werten. Das braucht keine Erlaubnis und ändert Ihre Einstellungen nicht.
+* Orca kann eine NVDA-Stimme wählen, wenn Sie es in den Einstellungen erlauben, oder NVDAs aktueller Stimme folgen.
 * Sprache mehrerer verbundener Sitzungen wird je Verbindung eingereiht. Abbruch oder Pause einer Sitzung betrifft weder andere Sitzungen noch lokale NVDA-Sprache.
 
 Braille von Orca auf dem Remotecomputer:
@@ -82,8 +83,8 @@ Für Orca auf einem Linux-Computer, der sich mit Windows verbindet, dort Orca Re
 Orca baut die Verbindung selbst auf; der Microsoft-Remotedesktop-Client ist nicht beteiligt.
 
 1. Orca+Strg+R öffnet Orcas Liste der Remoteverbindungen; dort den Computer einmal hinzufügen und Verbinden wählen.
-1. Orca sagt den Namen der Sitzung und die Taste, die sie verlässt. NVDA in der Sitzung spricht und zeigt Braille über Orca.
-1. Tasten gehen an NVDA in der Sitzung. Strg+Alt+Pos1 verlässt die Sitzung, Strg+Alt+Eingabe schaltet das Vollbild um, Umschalt+Strg+Alt+S sagt den Zustand der Sitzung an.
+1. Orca sagt den Namen der Sitzung und die Tasten, die sie verlassen und beenden. NVDA in der Sitzung spricht und zeigt Braille über Orca.
+1. Tasten gehen an NVDA in der Sitzung. Umschalt+Alt+Bild ab verlässt die Sitzung, Umschalt+Alt+Rücktaste beendet sie, Umschalt+Alt+Eingabe schaltet das Vollbild um, Umschalt+Alt+S sagt den Zustand der Sitzung an.
    Die rechte Strg-Taste allein gibt die Tastatur frei; danach wechselt Alt+Tab die Fenster auf dem Linux-Computer.
 
 Im NVDA der Sitzung die Braillezeile auf automatische Erkennung stellen, damit Orcas Braillezeile verwendet wird.
@@ -96,7 +97,7 @@ Die Einstellungen stehen in NVDAs Einstellungsdialog unter der Kategorie „Zug�
 * **Erweiterung aktivieren für:** „Eingehende Remotesitzungen (dieser Computer ist der Remotecomputer)“ und „Ausgehende Remotesitzungen (dieser Computer verbindet sich mit einem Remotecomputer)“. Für einen Linux-Desktop mit Orca als Remotecomputer genügen unter Windows die ausgehenden Remotesitzungen.
 * **Feststelltaste mit dem Remotecomputer synchronisieren:** hält den Zustand der Feststelltaste auf beiden Computern gleich. Funktioniert mit einem Remotecomputer, auf dem NVDA läuft; Orca meldet den Zustand nicht.
 * **Automatisch zur Remote-Sprachausgabe wechseln, sobald verfügbar:** gehört zu den eingehenden Remotesitzungen; aktiviert die Remote-Sprachausgabe, sobald der Computer, von dem aus Sie sich verbinden, sie anbietet.
-* **Dem Remotecomputer erlauben, Sprach- und Brailleeinstellungen einschließlich der Stimme zu ändern:** gehört zu den ausgehenden Remotesitzungen; der Remotecomputer kann Einstellungen von Sprachausgabe und Braillezeile dieses Computers lesen und ändern, zum Beispiel Stimme und Tonhöhe. Nur dann kann Orca aus den Stimmen dieses Computers wählen; sonst spricht Orca mit der aktuellen Stimme.
+* **Dem Remotecomputer erlauben, Sprach- und Brailleeinstellungen einschließlich der Stimme zu ändern:** gehört zu den ausgehenden Remotesitzungen; der Remotecomputer kann Einstellungen von Sprachausgabe und Braillezeile dieses Computers lesen und ändern, zum Beispiel Stimme und Tonhöhe. Nur dann kann Orca aus den Stimmen dieses Computers wählen; sonst spricht Orca mit der aktuellen Stimme. Eine von Orca gewählte Stimme gilt nur für dessen eigene Sprache, danach wird Ihre Stimme wiederhergestellt. Unterschiede bei Geschwindigkeit, Tonhöhe und Lautstärke, die Orca sendet, wirken auch ohne diese Erlaubnis.
 * **Unterstützung für ausgehende Remotesitzungen nach dem Beenden von NVDA beibehalten:** hält die Anbindung an den Remotedesktop-Client auch ohne laufendes NVDA geladen; nur bei installierten NVDA-Kopien.
 * **Microsoft-Remotedesktop-Unterstützung aktivieren** und **Citrix-Workspace-Unterstützung aktivieren:** laden die Anbindung in mstsc bzw. Citrix Workspace.
 * **Benachrichtigung über Verbindungsänderungen mit:** aus, Nachrichten, Töne oder beides.
@@ -108,7 +109,7 @@ Die Einstellungen stehen in NVDAs Einstellungsdialog unter der Kategorie „Zug�
 
 * Die Erweiterung auf diesem Computer und die Gegenstelle auf dem Remotecomputer, NVDA mit diesem Add-on oder Orca mit Orca Remote, müssen in zueinander passenden aktuellen Versionen installiert sein: Diese Version arbeitet mit Orca Remote 0.5.0. Beide Seiten zusammen aktualisieren. RDAccess und frühere Versionen dieses Add-ons sind nicht kompatibel.
 * Eine abgelehnte Gegenstelle wird einmal gemeldet, dieselbe Ablehnung frühestens nach fünf Minuten erneut. Als Remotecomputer versucht NVDA einen abgelehnten Kanal so lange nicht erneut, außer ein Client verbindet sich wieder mit der Sitzung.
-* Die Linux-Erweiterungen sind mit Orca 51.1, Speech Dispatcher 0.12.1 und xrdp 0.10.6.1 unter openSUSE Tumbleweed geprüft, über den Windows-Remotedesktop-Client (mstsc) mit NVDA 2026.3.
+* Voraussetzungen und geprüfte Versionen unter Linux stehen im Projekt [Orca Remote][orcaremote].
 
 ## Externe Komponenten
 

@@ -43,7 +43,10 @@ Speech from Orca on the remote computer:
   Progress marks, completion and cancellation are reported for the right utterance, so Orca knows exactly what has been spoken.
 * The client reports when it is ready to speak, so the first announcements after connecting are not lost.
 * Punctuation level, key names and single characters are processed by NVDA in the language of the text, the same way NVDA processes its own speech.
-* Orca can select one of NVDA's voices or follow NVDA's current voice.
+* Speech uses the rate, pitch and volume of your synthesizer.
+  Orca sends only how far its values differ from the global voice set saved on the remote computer; NVDA adds that difference to your values.
+  This needs no permission and does not change your settings.
+* Orca can select one of NVDA's voices if you allow it in the settings, or follow NVDA's current voice.
 * Speech from several connected sessions is queued per connection.
   Cancelling or pausing one session does not affect speech from another session or from local NVDA.
 
@@ -86,8 +89,8 @@ For Orca on a Linux computer that connects to Windows, install Orca Remote and i
 Orca starts the connection itself; the Microsoft Remote Desktop client is not involved.
 
 1. Orca+Control+R opens Orca's list of remote connections; add the computer there once and choose Connect.
-1. Orca says the name of the session and the key that leaves it. NVDA in the session speaks and shows braille through Orca.
-1. Keys go to NVDA in the session. Control+Alt+Home leaves the session, Control+Alt+Enter toggles full screen, Shift+Control+Alt+S reports the state of the session.
+1. Orca says the name of the session and the keys that leave and end it. NVDA in the session speaks and shows braille through Orca.
+1. Keys go to NVDA in the session. Shift+Alt+Page Down leaves the session, Shift+Alt+Backspace ends it, Shift+Alt+Enter toggles full screen, Shift+Alt+S reports the state of the session.
    Pressing the right Control key alone releases the keyboard, after which Alt+Tab switches windows on the Linux computer.
 
 In the NVDA of the session, set the braille display to automatic detection so that Orca's braille display is used.
@@ -96,7 +99,7 @@ If the connection breaks and Orca connects to the session again, NVDA finds remo
 ## Configuration
 
 After installation, the add-on can be configured using NVDA's settings dialog, accessible from the NVDA Menu by choosing Preferences > Settings...
-Then, choose the Remote Desktop category.
+Then, choose the Remote Desktop Accessibility category.
 
 This dialog contains the following settings:
 
@@ -132,8 +135,10 @@ It is strongly encouraged to leave this option enabled if the remote computer ha
 
 This option belongs to outgoing remote sessions.
 When enabled, the remote computer can read and change settings of the speech synthesizer and braille display of this computer, such as voice and pitch.
-Changes made on the remote computer are applied here.
+Changes that NVDA on the remote computer makes are applied here.
 Orca can choose from the voices of this computer only while this option is enabled; otherwise Orca speaks with the current voice.
+A voice chosen by Orca is used for its own speech only, and your voice is restored afterwards.
+Differences in rate, pitch and volume that Orca sends work without this option.
 
 ### Keep support for outgoing remote sessions after NVDA exits
 
@@ -217,7 +222,7 @@ Explicitly allowing the RdPipe channel has not been tested; disabling the allow 
   Update both sides together. RDAccess releases and earlier versions of this add-on are not compatible.
 * A refused remote side is announced once; the same refusal is announced again after five minutes at the earliest.
   As the remote computer, NVDA does not try a refused channel again during that time unless a client connects to the session again.
-* The Linux extensions are tested with Orca 51.1, Speech Dispatcher 0.12.1 and xrdp 0.10.6.1 on openSUSE Tumbleweed, using the Windows Remote Desktop client (mstsc) with NVDA 2026.3.
+* The requirements and tested versions on Linux are listed in the [Orca Remote][orcaremote] project.
 
 ## Building
 
