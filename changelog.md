@@ -1,3 +1,4 @@
+* Remote speech is spoken again when this computer is the client. Version 2.0.5-orca.28 stayed silent there, because it used a part of NVDA that the released versions 2026.1 to 2026.3 do not have.
 * Protocol version 4 for speech and braille. Earlier versions are not supported; a peer with another version is refused with a message that says which add-on to update.
 * Speech from Orca uses the rate, pitch and volume of the local synthesizer; the server sends only how far its user moved them. The synthesizer's settings are not changed for this.
 * A voice chosen in Orca speaks one utterance and the local voice is restored afterwards; this needs the option that allows the remote computer to change speech and braille settings.
