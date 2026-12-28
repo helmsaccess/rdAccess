@@ -285,6 +285,7 @@ class BrailleServerTests(unittest.TestCase):
 			{"gesture": {k: v for k, v in good.items() if k != "id"}},
 			{"gesture": {**good, "dots": 256}},
 			{"gesture": {**good, "space": 1}},
+			{"gesture": {**good, "routingIndex": 4096}},
 			{"gesture": "x"},
 			{"gesture": good, "action": "focus", "argument": 0},
 		)

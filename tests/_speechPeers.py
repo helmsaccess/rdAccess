@@ -31,6 +31,7 @@ from lib.protocol import speechClient, speechHost, speechText
 from speech.commands import (
 	BreakCommand,
 	CharacterModeCommand,
+	EndUtteranceCommand,
 	IndexCommand,
 	LangChangeCommand,
 	PitchCommand,
@@ -253,6 +254,7 @@ class ClientSide:
 					playWaveFile=lambda path, **_kwargs: side.sounds.append(Path(path).as_posix()),
 				),
 				"speech": speech,
+				"EndUtteranceCommand": EndUtteranceCommand,
 				"synthDriverHandler": synthDriverHandler,
 				"tones": SimpleNamespace(beep=lambda *args: side.tones.append(args)),
 				"wx": wx,
@@ -275,6 +277,8 @@ class ClientSide:
 			if settings["beepForCapitals"] and char.isupper():
 				yield "<beep>"
 			yield ("cap " if settings["sayCapForCapitals"] and char.isupper() else "") + char
+			# As NVDA before 2026.2 always does.
+			yield EndUtteranceCommand()
 
 	def connect(self):
 		"""A handler after the hellos, and the ``output`` it began with."""
@@ -375,6 +379,7 @@ class HostSide:
 		self.driver._output = None
 		self.driver._utterances = speechHost.SentUtterances()
 		self.driver._clientWatch = speechHost.ClientWatch()
+		self.driver._abandoning = False
 
 	def _onIndex(self, synth, index):
 		self.reports.append(f"mark {index}")

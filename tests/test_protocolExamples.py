@@ -163,8 +163,9 @@ class ClientLifecycleExamples(unittest.TestCase):
 	"""The traces of a client, with NVDA's speech manager in the place of the synthesizer.
 
 	* An utterance is one order to the speech manager, and only one remote order is with the
-	manager at a time. ``speaks`` is therefore checked as the order in which texts are
-	handed over; an utterance cancelled while it waits is never handed over.
+	manager at a time. A text of ``speaks`` is therefore handed over when the utterances
+	before it have ended: never earlier than the trace says, in its order, and at once when
+	the speech manager is free. An utterance cancelled while it waits is never handed over.
 	* ``synthesizer`` is what the speech manager tells the add-on: a mark is the callback of
 	that mark, ``end`` the callback at the end of the order, ``stopped`` NVDA's notification
 	that speech was cancelled. NVDA has no later ``stopped`` for an order that is not
@@ -188,26 +189,33 @@ class ClientLifecycleExamples(unittest.TestCase):
 	def run_trace(self, trace):
 		side = ClientSide()
 		self.addCleanup(side.close)
-		handler, _output = side.connect()
-		expectedTexts: list[str] = []
+		handler, (self.firstOutput,) = side.connect()
+		# The texts NVDA has to be given, in their order.
+		expected: list[str] = []
 		continues = False
+		ended = False
 		for repeated in trace["steps"]:
 			for number in range(1, repeated.get("repeat", 1) + 1):
 				step = examples.numbered(repeated, number)
 				speaking = side.current is not None
 				silenced = side.silenced
+				if step.get("host", {}).get("type") == "cancel":
+					# An utterance cancelled while it waits is never handed over.
+					del expected[len(side.orders) :]
 				sent = self.event(side, handler, step, continues)
 				continues = continues or "speaks_again" in step
-				expectedTexts += step.get("speaks", [])
+				expected += step.get("speaks", [])
+				ended = ended or "closed" in step or bool(step.get("protocol_error"))
 				self.assertEqual(sent, step.get("client", []), step)
 				self.assertEqual(handler.disconnects, 1 if step.get("protocol_error") else 0, step)
 				if "synthesizer" not in step and speaking and step.get("silenced"):
 					self.assertGreater(side.silenced, silenced, step)
+				spoken = [side.text(order) for order in side.orders]
 				# Never earlier than the trace says, and in its order.
-				self.assertLessEqual(len(side.orders), len(expectedTexts), step)
-		spoken = [side.text(order) for order in side.orders]
-		remaining = iter(expectedTexts)
-		self.assertTrue(all(text in remaining for text in spoken), (spoken, expectedTexts))
+				self.assertEqual(spoken, expected[: len(spoken)], step)
+				if not ended and side.current is None:
+					# Nothing waits while NVDA is free to speak.
+					self.assertEqual(spoken, expected, step)
 
 	def event(self, side: ClientSide, handler, step, continues: bool) -> list[dict]:
 		if "host" in step:
@@ -225,6 +233,8 @@ class ClientLifecycleExamples(unittest.TestCase):
 			side.settle()
 			sent = handler.sent()
 			self.assertEqual(sent.pop(0), {"type": "pong"})
+			# The features are those of NVDA's synthesizer, as in the first output.
+			self.assertEqual([message.pop("features") for message in sent], [self.firstOutput["features"]])
 			return [{**message, "features": step["output"]["features"]} for message in sent]
 		else:
 			event = step["synthesizer"]

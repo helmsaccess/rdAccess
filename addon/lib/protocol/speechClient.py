@@ -126,7 +126,12 @@ def chooseVoice(message: Speak, output: Output) -> str | None:
 	voice = next((voice for voice in output.voices if voice.identifier == message.voice), None)
 	if voice is None:
 		return None
-	wanted = {part.language or message.language for part in message.parts if isinstance(part, Text)}
+	# Phonemes have no language of their own: they are spoken in the one of the utterance.
+	wanted = {
+		(part.language if isinstance(part, Text) else None) or message.language
+		for part in message.parts
+		if isinstance(part, (Text, Phonemes))
+	}
 	if any(code and speechMessages.languagesMatch(code, voice.language) for code in wanted):
 		return voice.identifier
 	return None
@@ -151,6 +156,20 @@ class LocalSpeech:
 	keyName: Callable[[str, str], str]
 
 
+def _spoken(part: Text | Phonemes, message: Speak, local: LocalSpeech, language: str) -> Iterable[Any]:
+	"""What NVDA is given to speak for one part, in a language it has."""
+	if isinstance(part, Phonemes):
+		return [PhonemeCommand(part.phonemes, text=part.text or None)]
+	if part.characters or message.kind == "character":
+		return local.spell(part.text, language, message.capitals)
+	if message.kind == "key":
+		return [local.keyName(part.text, language)]
+	if message.punctuation is not None:
+		return [local.processText(language, part.text, message.punctuation)]
+	# The server has prepared this text completely.
+	return [part.text]
+
+
 def buildSequence(message: Speak, local: LocalSpeech) -> list[Any]:
 	"""The speech sequence of an utterance; empty if nothing of it can be heard."""
 	supported = local.synth.supportedCommands
@@ -166,23 +185,24 @@ def buildSequence(message: Speak, local: LocalSpeech) -> list[Any]:
 		if isinstance(part, Break):
 			sequence.append(BreakCommand(part.milliseconds))
 			continue
-		if isinstance(part, Phonemes):
-			if PhonemeCommand in supported:
-				sequence.append(PhonemeCommand(part.phonemes, text=part.text or None))
-				audible = True
-				continue
+		if isinstance(part, Phonemes) and PhonemeCommand not in supported:
 			# Without phonemes the replacement is spoken as ordinary text of the utterance.
 			part = Text(part.text)
-		if not part.text or not (part.text.strip() or part.characters or message.kind):
+		if isinstance(part, Text) and (
+			not part.text or not (part.text.strip() or part.characters or message.kind)
+		):
 			continue
-		wanted = part.language or message.language
+		# Phonemes have neither language nor offsets of their own.
+		wanted = (part.language if isinstance(part, Text) else None) or message.language
 		code = speechMessages.findLanguage(wanted, local.languages) if wanted else None
 		partLanguage = code.replace("-", "_") if code else local.defaultLanguage
 		if partLanguage != language:
 			language = partLanguage
 			sequence.append(LangChangeCommand(language))
 		for name, command in _PROSODY:
-			offsets = [getattr(message.by, name), getattr(part.by, name)]
+			offsets = [getattr(message.by, name)]
+			if isinstance(part, Text):
+				offsets.append(getattr(part.by, name))
 			if name == "pitch":
 				offsets.append(local.pitchRaise)
 			# A value of 0 has no factor that leads away from it.
@@ -190,15 +210,7 @@ def buildSequence(message: Speak, local: LocalSpeech) -> list[Any]:
 			if factor != factors[name]:
 				factors[name] = factor
 				sequence.append(command(multiplier=factor))
-		if part.characters or message.kind == "character":
-			sequence.extend(local.spell(part.text, language, message.capitals))
-		elif message.kind == "key":
-			sequence.append(local.keyName(part.text, language))
-		elif message.punctuation is not None:
-			sequence.append(local.processText(language, part.text, message.punctuation))
-		else:
-			# The server has prepared this text completely.
-			sequence.append(part.text)
+		sequence.extend(_spoken(part, message, local, language))
 		audible = True
 	if not audible:
 		return []

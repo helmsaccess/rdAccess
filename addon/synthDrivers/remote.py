@@ -72,6 +72,7 @@ class remoteSynthDriver(driver.RemoteDriver, synthDriverHandler.SynthDriver):
 		self._output: speechMessages.Output | None = None
 		self._utterances = speechHost.SentUtterances()
 		self._clientWatch = speechHost.ClientWatch()
+		self._abandoning = False
 		self._watchStopped = threading.Event()
 		super().__init__(port)
 		nvwave.decide_playWaveFile.register(self.handle_decidePlayWaveFile)
@@ -162,24 +163,34 @@ class remoteSynthDriver(driver.RemoteDriver, synthDriverHandler.SynthDriver):
 
 	def _abandonSpeech(self):
 		"""Let NVDA give up what it still waits for: no mark of it will be reported."""
-		self._queueFunctionOnMainThread(speech.cancelSpeech)
+		# Nothing that was sent counts from now on, whatever the client still reports for it.
+		self._utterances.clear()
+		if not self._abandoning:
+			self._abandoning = True
+			self._queueFunctionOnMainThread(self._cancelAbandonedSpeech)
+
+	def _cancelAbandonedSpeech(self):
+		self._abandoning = False
+		speech.cancelSpeech()
 
 	def speak(self, speechSequence):
 		if self._output is None:
 			self._abandonSpeech()
 			return
 		try:
-			parts, indexes = speechHost.describeSequence(speechSequence)
+			utterances = speechHost.describeSequence(speechSequence)
 		except ValueError:
-			log.warning("Speech sequence exceeds the limits of an utterance")
+			log.warning("Speech sequence is too long to be sent")
 			self._abandonSpeech()
 			return
-		if not parts:
+		if not utterances:
 			synthDriverHandler.synthDoneSpeaking.notify(synth=self)
 			return
-		utterance = self._utterances.begin(indexes)
 		try:
-			self._sendSpeechMessage(speechMessages.Speak(utterance, parts))
+			for parts, indexes in utterances:
+				# NVDA's sequence is done with the last of its utterances.
+				utterance = self._utterances.begin(indexes, final=parts is utterances[-1][0])
+				self._sendSpeechMessage(speechMessages.Speak(utterance, parts))
 		except OSError:
 			log.error("Error speaking", exc_info=True)
 			self._handleRemoteDisconnect()
@@ -222,17 +233,19 @@ class remoteSynthDriver(driver.RemoteDriver, synthDriverHandler.SynthDriver):
 	def _command_done(self, **fields: object):
 		message = speechMessages.parseClientMessage(protocol.RdMessageType.DONE, fields)
 		assert isinstance(message, speechMessages.Done)
-		indexes = self._utterances.done(message.utterance)
-		if indexes is None:
+		ended = self._utterances.done(message.utterance)
+		if ended is None:
 			# Crossed with a cancel.
 			return
 		if message.cancelled:
 			# Without a cancel of this side: NVDA would wait for the missing marks.
 			self._abandonSpeech()
 			return
+		indexes, final = ended
 		for index in indexes:
 			synthDriverHandler.synthIndexReached.notify(synth=self, index=index)
-		synthDriverHandler.synthDoneSpeaking.notify(synth=self)
+		if final:
+			synthDriverHandler.synthDoneSpeaking.notify(synth=self)
 
 	@protocol.commandHandler(protocol.RdMessageType.PONG)
 	def _command_pong(self, **fields: object):

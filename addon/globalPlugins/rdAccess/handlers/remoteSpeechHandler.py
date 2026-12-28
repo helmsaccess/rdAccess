@@ -17,6 +17,7 @@ import tones
 import wx
 from hwIo.ioThread import IoThread
 from logHandler import log
+from speech.commands import EndUtteranceCommand
 from speech.types import SpeechSequence
 
 from ._remoteHandler import RemoteHandler
@@ -129,7 +130,6 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 		try:
 			speechAdapter.getSharedAdapter().submit(
 				self,
-				utterance,
 				lambda: self._prepare(message),
 				lambda mark: self._utterances.progress(utterance, mark),
 				lambda cancelled: self._utterances.done(utterance, cancelled),
@@ -177,11 +177,15 @@ class RemoteSpeechHandler(RemoteHandler[synthDriverHandler.SynthDriver]):
 			sayCapForCapitals=capitals == "spell",
 			capPitchChange=0,
 			beepForCapitals=capitals == "icon",
-			endsUtterance=False,
 		)
 		if config.conf["speech"][self._driver.name]["useSpellingFunctionality"]:  # type: ignore
 			sequence = speech.speech._getSpellingSpeechAddCharMode(sequence)
-		return [item + speech.speech.CHUNK_SEPARATOR if isinstance(item, str) else item for item in sequence]
+		# NVDA ends an utterance after each character; here the characters are part of one.
+		return [
+			item + speech.speech.CHUNK_SEPARATOR if isinstance(item, str) else item
+			for item in sequence
+			if not isinstance(item, EndUtteranceCommand)
+		]
 
 	@staticmethod
 	def _keyName(text: str, language: str) -> str:

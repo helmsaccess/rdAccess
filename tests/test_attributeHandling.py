@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import time
 import unittest
+from types import SimpleNamespace
 
 from lib import protocol
 
-from tests._fakes import FakeHandlerBase, jsonLine
+from tests._fakes import FakeHandlerBase, _classWithMethods, jsonLine
 
 
 def _attrRequest(attribute: str) -> bytes:
@@ -425,21 +426,16 @@ class TestPendingCleared(unittest.TestCase):
 		self.assertFalse(avp.isAttributeRequestPending(LANGUAGE))
 
 
-class CapsLockToggleReceiver(FakeHandlerBase):
-	"""Mirrors the receiver declaration on the client's RemoteHandler."""
+REMOTE_HANDLER = "addon/globalPlugins/rdAccess/handlers/_remoteHandler.py"
+REMOTE_DRIVER = "addon/lib/driver/__init__.py"
 
-	def __init__(self):
-		self.callback_calls: list[tuple[protocol.AttributeT, object]] = []
-		super().__init__()
 
-	_incoming_capsLockToggle = protocol.AttributeReceiver(
-		protocol.GenericAttribute.CAPS_LOCK_TOGGLE,
-		defaultValue=None,
-	)
-
-	@_incoming_capsLockToggle.updateCallback
-	def _cb_capsLockToggle(self, attribute: protocol.AttributeT, value: object) -> None:
-		self.callback_calls.append((attribute, value))
+def _productHandler(relativePath: str, names: tuple[str, ...], **namespace) -> FakeHandlerBase:
+	"""A fake handler carrying the named declarations of the product class."""
+	tree, path = _classWithMethods(relativePath, names)
+	namespace.update(Base=FakeHandlerBase, protocol=protocol)
+	exec(compile(tree, path, "exec"), namespace)  # noqa: S102
+	return namespace["Extracted"]()
 
 
 def _jsonAttrPush(handler: FakeHandlerBase, attribute: str, value) -> bytes:
@@ -454,8 +450,18 @@ class TestCapsLockToggleReceiver(unittest.TestCase):
 	"""capsLockToggle pushes arrive as JSON lines."""
 
 	def setUp(self):
-		self.handler = CapsLockToggleReceiver()
+		self.handler = _productHandler(
+			REMOTE_HANDLER,
+			("_incoming_capsLockToggle", "_post_capsLockToggle"),
+		)
 		self.addCleanup(self.handler.terminate)
+		# What the update callback queues on the main thread runs at once and records the state.
+		attribute = protocol.GenericAttribute.CAPS_LOCK_TOGGLE
+		self.handler.callback_calls = []
+		self.handler._applyRemoteCapsLockToggle = lambda: self.handler.callback_calls.append(
+			(attribute, self.handler._attributeValueProcessor.getValue(attribute)),
+		)
+		self.handler._queueFunctionOnMainThread = lambda func: func()
 
 	def test_getValue_fallback_is_none_before_any_push(self):
 		"""The None sentinel the client's apply helper tests for."""
@@ -498,18 +504,16 @@ class TestCapsLockToggleReceiver(unittest.TestCase):
 		self.assertIsNone(val)
 		self.assertEqual(self.handler.disconnects, 0)
 
-
-class CapsLockToggleSender(FakeHandlerBase):
-	"""Mirrors the sender declaration on the server's RemoteDriver, minus the OS state read."""
-
-	@protocol.attributeSender(protocol.GenericAttribute.CAPS_LOCK_TOGGLE)
-	def _outgoing_capsLockToggle(self) -> bool:
-		return True
+	def test_non_boolean_is_a_protocol_error(self):
+		self.handler._onReceive(_jsonAttrPush(self.handler, protocol.GenericAttribute.CAPS_LOCK_TOGGLE, 1))
+		self.assertEqual(self.handler.disconnects, 1)
+		self.assertEqual(self.handler.callback_calls, [])
 
 
 class TestCapsLockToggleSender(unittest.TestCase):
 	def setUp(self):
-		self.handler = CapsLockToggleSender()
+		winUser = SimpleNamespace(VK_CAPITAL=0x14, getKeyState=lambda _key: 1)
+		self.handler = _productHandler(REMOTE_DRIVER, ("_outgoing_capsLockToggle",), winUser=winUser)
 		self.addCleanup(self.handler.terminate)
 
 	def test_sender_store_writes_one_json_line(self):

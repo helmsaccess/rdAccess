@@ -82,7 +82,6 @@ class NativeSpeechAdapter:
 	def submit(
 		self,
 		owner: object,
-		utterance: int,
 		prepare: Callable[[], tuple[SpeechSequence, str | None]],
 		onMark: Callable[[int], None],
 		onDone: Callable[[bool], None],
@@ -136,7 +135,7 @@ class NativeSpeechAdapter:
 					log.warning("Local voice could not be restored")
 			onDone(cancelled)
 
-		request = self._controller.submit(owner, utterance, start, finished)
+		request = self._controller.submit(owner, start, finished)
 		self._requestPump()
 
 	def _handOver(self, request: SpeechRequest[SpeechWork], prepared: SpeechSequence) -> None:

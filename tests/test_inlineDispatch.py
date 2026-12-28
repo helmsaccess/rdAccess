@@ -48,7 +48,7 @@ class _RawDispatchRecorder(protocol.RemoteProtocolHandler):
 		raise NotImplementedError
 
 	@protocol.commandHandler(RdMessageType.SPEAK)
-	def _command_speak(self, sequence: list, utterance: int):
+	def _command_speak(self, utterance: int, parts: list):
 		self.speakThreads.append(threading.get_ident())
 		self.speakHandled.set()
 
@@ -74,7 +74,7 @@ class InlineDispatchTests(unittest.TestCase):
 		self.assertEqual(threads, [threading.get_ident()])
 
 	def test_jsonMessageIsHandledOnTheReceivingThread(self):
-		self.handler._onReceive(speakLine(["hello"]))
+		self.handler._onReceive(speakLine("hello"))
 		self._assertHandledOnCallingThread(self.handler.speakHandled, self.handler.speakThreads)
 
 	def test_attributeUpdateCallbackRunsOnTheSettingThread(self):
@@ -82,7 +82,7 @@ class InlineDispatchTests(unittest.TestCase):
 		self._assertHandledOnCallingThread(self.handler.callbackRan, self.handler.callbackThreads)
 
 	def test_jsonHandlerErrorDoesNotDropSubsequentMessages(self):
-		chunk = b'{"type": "cancel"}\n' + speakLine(["after error"])
+		chunk = b'{"type": "cancel"}\n' + speakLine("after error")
 		self.handler._onReceive(chunk)
 		self.assertEqual(len(self.handler.speakThreads), 1)
 

@@ -74,49 +74,98 @@ def _offset(command: BaseProsodyCommand) -> int:
 	return max(-100, min(100, int(offset)))
 
 
-def describeSequence(sequence: Iterable[Any]) -> tuple[tuple[Part, ...], list[int]]:
-	"""The parts of an utterance for a speech sequence of NVDA, and NVDA's index of each mark.
+def _pieces(text: str) -> Iterable[str]:
+	"""A text in pieces that each fit into an utterance, divided after a space where there is one."""
+	data = text.encode("utf-8")
+	limit = speechMessages.MAX_TEXT_BYTES
+	while len(data) > limit:
+		cut = limit
+		while data[cut] & 0xC0 == 0x80:
+			# Not within a character.
+			cut -= 1
+		space = data.rfind(b" ", 0, cut)
+		if space > 0:
+			cut = space + 1
+		yield data[:cut].decode("utf-8")
+		data = data[cut:]
+	yield data.decode("utf-8")
 
-	Marks are numbered from 1 within the utterance, because NVDA's indexes start
-	over after a while. Raises ``ValueError`` if the sequence exceeds the limits of an utterance.
+
+class _Utterances:
+	"""Collects parts and begins a new utterance when the current one is full."""
+
+	def __init__(self) -> None:
+		self.finished: list[tuple[tuple[Part, ...], list[int]]] = []
+		self._parts: list[Part] = []
+		self._indexes: list[int] = []
+		self._size = 0
+		self.breaks = 0
+
+	def add(self, part: Part, size: int = 0) -> None:
+		if self._parts and (
+			len(self._parts) >= speechMessages.MAX_PARTS or self._size + size > speechMessages.MAX_TEXT_BYTES
+		):
+			self.close()
+		self._parts.append(part)
+		self._size += size
+
+	def mark(self, index: int) -> None:
+		if len(self._parts) >= speechMessages.MAX_PARTS:
+			self.close()
+		self._indexes.append(index)
+		# Marks are numbered from 1 within the utterance, because NVDA's indexes start over after a while.
+		self._parts.append(Mark(len(self._indexes)))
+
+	def close(self) -> None:
+		if self._parts:
+			self.finished.append((tuple(self._parts), self._indexes))
+		self._parts, self._indexes, self._size, self.breaks = [], [], 0, 0
+
+
+def describeSequence(sequence: Iterable[Any]) -> list[tuple[tuple[Part, ...], list[int]]]:
+	"""The utterances for a speech sequence of NVDA: of each its parts and NVDA's index of each mark.
+
+	Usually that is one utterance. A sequence beyond the limits of an utterance, such as a
+	very long line, is continued in further utterances, since every text carries its own
+	language and offsets. Raises ``ValueError`` if it needs more utterances than may be open.
 	"""
-	parts: list[Part] = []
-	indexes: list[int] = []
+	utterances = _Utterances()
 	language: str | None = None
 	by = {"rate": 0, "pitch": 0, "volume": 0}
 	characters = False
-	size = 0
-	breaks = 0
 	for item in sequence:
 		if isinstance(item, PhonemeCommand):
 			text = _plainText(item.text or "")
-			if speechMessages.isName(item.ipa, speechMessages.MAX_PHONEMES):
-				size += len(text.encode("utf-8"))
-				parts.append(Phonemes(item.ipa, text))
+			size = len(text.encode("utf-8"))
+			if speechMessages.isName(item.ipa, speechMessages.MAX_PHONEMES) and (
+				size <= speechMessages.MAX_TEXT_BYTES
+			):
+				utterances.add(Phonemes(item.ipa, text), size)
 				continue
 			item = text
 		if isinstance(item, str):
 			text = _plainText(item)
 			if text:
-				size += len(text.encode("utf-8"))
-				parts.append(Text(text, language, Offsets(**by), characters))
+				for piece in _pieces(text):
+					part = Text(piece, language, Offsets(**by), characters)
+					utterances.add(part, len(piece.encode("utf-8")))
 		elif isinstance(item, IndexCommand):
-			indexes.append(item.index)
-			parts.append(Mark(len(indexes)))
+			utterances.mark(item.index)
 		elif isinstance(item, LangChangeCommand):
 			code = (item.lang or "").replace("_", "-")
 			language = code if speechMessages.isLanguage(code) else None
 		elif isinstance(item, CharacterModeCommand):
 			characters = bool(item.state)
 		elif isinstance(item, BreakCommand):
-			milliseconds = max(0, min(int(item.time), speechMessages.MAX_BREAK_MS - breaks))
-			breaks += milliseconds
-			parts.append(Break(milliseconds))
+			milliseconds = max(0, min(int(item.time), speechMessages.MAX_BREAK_MS - utterances.breaks))
+			utterances.add(Break(milliseconds))
+			utterances.breaks += milliseconds
 		elif type(item) in _PROSODY:
 			by[_PROSODY[type(item)]] = _offset(item)
-	if len(parts) > speechMessages.MAX_PARTS or size > speechMessages.MAX_TEXT_BYTES:
-		raise ValueError("Speech sequence exceeds the limits of an utterance")
-	return tuple(parts), indexes
+	utterances.close()
+	if len(utterances.finished) > speechMessages.MAX_OPEN:
+		raise ValueError("Speech sequence needs more utterances than may be open")
+	return utterances.finished
 
 
 class SentUtterances:
@@ -126,12 +175,13 @@ class SentUtterances:
 		self._lock = threading.Lock()
 		self._last = 0
 		# NVDA's indexes of the marks not reported yet; the mark numbered n is the nth of all.
-		self._open: dict[int, tuple[int, list[int]]] = {}
+		# The last entry tells whether NVDA's speech sequence ends with this utterance.
+		self._open: dict[int, tuple[int, list[int], bool]] = {}
 
-	def begin(self, indexes: list[int]) -> int:
+	def begin(self, indexes: list[int], final: bool = True) -> int:
 		with self._lock:
 			self._last += 1
-			self._open[self._last] = (len(indexes), list(indexes))
+			self._open[self._last] = (len(indexes), list(indexes), final)
 			return self._last
 
 	def clear(self) -> None:
@@ -145,19 +195,23 @@ class SentUtterances:
 			if utterance not in self._open:
 				# Crossed with a cancel.
 				return []
-			count, remaining = self._open[utterance]
+			count, remaining, _final = self._open[utterance]
 			if mark > count:
 				raise ProtocolError("Progress for a mark the utterance does not have")
 			reached = remaining[: max(0, mark - (count - len(remaining)))]
 			del remaining[: len(reached)]
 			return reached
 
-	def done(self, utterance: int) -> list[int] | None:
-		"""NVDA's indexes that were not reported yet, None if the utterance is not open."""
+	def done(self, utterance: int) -> tuple[list[int], bool] | None:
+		"""NVDA's indexes that were not reported yet and whether its speech sequence ends here.
+
+		None if the utterance is not open.
+		"""
 		with self._lock:
 			if utterance not in self._open:
 				return None
-			return self._open.pop(utterance)[1]
+			_count, remaining, final = self._open.pop(utterance)
+			return remaining, final
 
 
 class ClientWatch:

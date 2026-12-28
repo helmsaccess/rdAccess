@@ -45,7 +45,11 @@ class SendMessageThreadSafetyTests(unittest.TestCase):
 		def worker(workerIndex: int):
 			try:
 				for i in range(MESSAGES_PER_THREAD):
-					handler.sendMessage(RdMessageType.SPEAK, sequence=[f"{workerIndex}-{i}"])
+					handler.sendMessage(
+						RdMessageType.SPEAK,
+						utterance=i + 1,
+						parts=[{"text": f"{workerIndex}-{i}"}],
+					)
 			except Exception as e:  # noqa: BLE001
 				errors.append(e)
 

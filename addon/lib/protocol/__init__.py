@@ -37,6 +37,7 @@ from .serializer import LineReader, RdJSONSerializer
 
 __all__ = [
 	"ATTRIBUTE_MESSAGES",
+	"IGNORED_VALUE",
 	"MSG_XOFF",
 	"MSG_XON",
 	"PROTOCOL_VERSION",
@@ -358,6 +359,10 @@ class AttributeSenderStore(AttributeHandlerStore[AttributeSender]):
 		handler(self._getOwner(), attribute, *args, **kwargs)
 
 
+# Returned by a receiver for a valid value that came too late to be kept.
+IGNORED_VALUE = object()
+
+
 class AttributeValueProcessor(AttributeHandlerStore[AttributeReceiver]):
 	_valueTimes: defaultdict[AttributeT, float]
 	_values: dict[AttributeT, Any]
@@ -418,6 +423,8 @@ class AttributeValueProcessor(AttributeHandlerStore[AttributeReceiver]):
 		value = handler(self._getOwner(), attribute, value)
 		log.debug(f"Handler on {self!r} returned value {value!r} for attribute {attribute!r}")
 		self.setAttributeRequestPending(attribute, False)
+		if value is IGNORED_VALUE:
+			return
 		self.setValue(attribute, value)
 
 
@@ -479,6 +486,9 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 	_attributeSenderStore: AttributeSenderStore
 	_attributeValueProcessor: AttributeValueProcessor
 	timeout: float = 1.0
+	# The user sits at the client: its announcement names the two computers from that seat.
+	# A server only logs the refusal.
+	_announcesRefusal: bool = True
 	cachePropertiesByDefault = True
 	# Stateless, so shared by all handlers.
 	_serializer: RdJSONSerializer = RdJSONSerializer()
@@ -627,13 +637,24 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 			raise ProtocolError("Invalid attribute value") from e
 
 	@commandHandler(RdMessageType.PROTOCOL_VERSION)
-	def _command_protocolVersion(self, version: Any = None, channel: Any = None, software: Any = None):
+	def _command_protocolVersion(
+		self,
+		version: Any = None,
+		channel: Any = None,
+		software: Any = None,
+		**unknown: Any,
+	):
+		if self._peerVerified:
+			raise ProtocolError("A connection has one protocol_version")
 		peerVersion = version if type(version) is int else None
 		peerSoftware = software if self._isValidSoftware(software) else None
 		if peerVersion != PROTOCOL_VERSION:
 			if peerVersion is not None and peerVersion > PROTOCOL_VERSION and peerSoftware is None:
 				raise ProtocolError("Hello of a newer protocol version without valid software")
 			raise IncompatiblePeerError("Peer speaks another protocol version", peerVersion, peerSoftware)
+		# The version comes first: a later one may have fields this one does not know.
+		if unknown:
+			raise ProtocolError("Hello with an unknown field")
 		if channel != CHANNEL_NAMES[self.driverType]:
 			raise ProtocolError("Hello names another channel")
 		if peerSoftware is None:
@@ -674,6 +695,8 @@ class RemoteProtocolHandler[IoTypeT: IoBase](AutoPropertyObject):
 			f"Incompatible peer: protocol version {peerVersion if peerVersion is not None else 'unknown'} "
 			f"({peerSoftware or 'unknown software'}), expected {PROTOCOL_VERSION} ({own})",
 		)
+		if not self._announcesRefusal:
+			return
 		template = updateThisComputer if newer else updateRemoteComputer
 		message = template.format(peer=peer, own=own)
 		now = time.monotonic()

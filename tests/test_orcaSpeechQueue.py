@@ -13,8 +13,8 @@ class SpeechQueueTests(unittest.TestCase):
 		self.a, self.b = object(), object()
 
 	def test_same_id_in_other_connection_survives_cancel(self):
-		first = self.queue.submit(self.a, 1, "A")
-		second = self.queue.submit(self.b, 1, "B")
+		first = self.queue.submit(self.a, "A")
+		second = self.queue.submit(self.b, "B")
 		self.assertIs(self.queue.takeNext(), first)
 		removed = self.queue.cancel(self.b)
 		self.assertIsNone(removed.active)
@@ -22,9 +22,9 @@ class SpeechQueueTests(unittest.TestCase):
 		self.assertIs(self.queue.active, first)
 
 	def test_cancel_active_preserves_other_pending_requests_and_order(self):
-		first = self.queue.submit(self.a, 1, "A1")
-		second = self.queue.submit(self.b, 1, "B1")
-		third = self.queue.submit(self.b, 2, "B2")
+		first = self.queue.submit(self.a, "A1")
+		second = self.queue.submit(self.b, "B1")
+		third = self.queue.submit(self.b, "B2")
 		self.queue.takeNext()
 		self.assertIs(self.queue.cancel(self.a).active, first)
 		self.assertIs(self.queue.takeNext(), second)
@@ -32,17 +32,17 @@ class SpeechQueueTests(unittest.TestCase):
 		self.assertIs(self.queue.takeNext(), third)
 
 	def test_stale_completion_does_not_finish_replacement_with_reused_id(self):
-		old = self.queue.submit(self.a, 1, "old")
+		old = self.queue.submit(self.a, "old")
 		self.queue.takeNext()
 		self.queue.cancel(self.a)
-		new = self.queue.submit(self.a, 1, "new")
+		new = self.queue.submit(self.a, "new")
 		self.queue.takeNext()
 		self.assertFalse(self.queue.complete(old))
 		self.assertIs(self.queue.active, new)
 
 	def test_paused_pending_owner_cannot_pause_active_other_owner(self):
-		first = self.queue.submit(self.a, 1, "A")
-		second = self.queue.submit(self.b, 1, "B")
+		first = self.queue.submit(self.a, "A")
+		second = self.queue.submit(self.b, "B")
 		self.queue.takeNext()
 		self.assertIsNone(self.queue.pause(self.b, True))
 		self.queue.complete(first)
@@ -51,7 +51,7 @@ class SpeechQueueTests(unittest.TestCase):
 		self.assertIs(self.queue.takeNext(), second)
 
 	def test_pause_active_returns_only_its_own_backend_request(self):
-		first = self.queue.submit(self.a, 1, "A")
+		first = self.queue.submit(self.a, "A")
 		self.queue.takeNext()
 		self.assertIs(self.queue.pause(self.a, True), first)
 		self.assertIsNone(self.queue.pause(self.b, False))
@@ -59,9 +59,9 @@ class SpeechQueueTests(unittest.TestCase):
 		self.assertIsNone(self.queue.takeNext())
 
 	def test_paused_owner_does_not_block_other_connection_fifo(self):
-		first = self.queue.submit(self.a, 1, "A")
-		second = self.queue.submit(self.b, 1, "B1")
-		third = self.queue.submit(self.b, 2, "B2")
+		first = self.queue.submit(self.a, "A")
+		second = self.queue.submit(self.b, "B1")
+		third = self.queue.submit(self.b, "B2")
 		self.queue.pause(self.a, True)
 		self.assertIs(self.queue.takeNext(), second)
 		self.queue.complete(second)
@@ -71,30 +71,30 @@ class SpeechQueueTests(unittest.TestCase):
 		self.assertIs(self.queue.takeNext(), first)
 
 	def test_retire_removes_only_owner_and_clears_pause(self):
-		first = self.queue.submit(self.a, None, "A")
-		second = self.queue.submit(self.b, None, "B")
+		first = self.queue.submit(self.a, "A")
+		second = self.queue.submit(self.b, "B")
 		self.queue.takeNext()
 		self.queue.pause(self.a, True)
 		self.assertIs(self.queue.retire(self.a).active, first)
 		self.assertIs(self.queue.takeNext(), second)
 		self.queue.complete(second)
-		new = self.queue.submit(self.a, 1, "new")
+		new = self.queue.submit(self.a, "new")
 		self.assertIs(self.queue.takeNext(), new)
 
 	def test_unconditional_cancel_still_scoped_to_connection(self):
-		first = self.queue.submit(self.a, None, "A")
-		second = self.queue.submit(self.b, None, "B")
+		first = self.queue.submit(self.a, "A")
+		second = self.queue.submit(self.b, "B")
 		self.assertEqual((first,), self.queue.cancel(self.a).pending)
 		self.assertIs(self.queue.takeNext(), second)
 
 	def test_queue_bound_is_not_bypassed_by_pause(self):
 		self.queue.pause(self.a, True)
-		for index in range(3):
-			self.queue.submit(self.a, index, "pending")
+		for _index in range(3):
+			self.queue.submit(self.a, "pending")
 		with self.assertRaises(BufferError):
-			self.queue.submit(self.b, 1, "overflow")
+			self.queue.submit(self.b, "overflow")
 		self.queue.retire(self.a)
-		new = self.queue.submit(self.b, 1, "available")
+		new = self.queue.submit(self.b, "available")
 		self.assertIs(self.queue.takeNext(), new)
 
 	def test_invalid_queue_bounds(self):

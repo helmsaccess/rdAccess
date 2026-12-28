@@ -12,7 +12,7 @@ import unittest
 from lib import protocol
 
 import tests  # noqa: F401 — bootstrap sys.path + stubs
-from tests._fakes import FakeHandlerBase, jsonLine
+from tests._fakes import FakeHandlerBase, jsonLine, speakLine
 
 # Any attribute name serves: the test handler declares the receiver itself.
 LANGUAGE = "setting_language"
@@ -27,15 +27,15 @@ class _HandlerWithLanguageReceiver(FakeHandlerBase):
 
 
 class _HandlerWithRecordingCommandHandler(FakeHandlerBase):
-	"""Adds a SPEAK commandHandler that records the sequence it receives."""
+	"""Adds a SPEAK commandHandler that records the texts it receives."""
 
 	def __init__(self):
 		super().__init__()
-		self.receivedSequences: list[list] = []
+		self.receivedTexts: list[list] = []
 
 	@protocol.commandHandler(protocol.RdMessageType.SPEAK)
-	def _handle_speak(self, sequence: list, utterance: int = 1):
-		self.receivedSequences.append(sequence)
+	def _handle_speak(self, utterance: int, parts: list):
+		self.receivedTexts.append([part["text"] for part in parts])
 
 
 class TestSendWireFormat(unittest.TestCase):
@@ -46,12 +46,12 @@ class TestSendWireFormat(unittest.TestCase):
 		self.addCleanup(self.handler.terminate)
 
 	def test_send_message_speak_line(self):
-		self.handler.sendMessage(protocol.RdMessageType.SPEAK, sequence=["abc"], utterance=4)
+		self.handler.sendMessage(protocol.RdMessageType.SPEAK, utterance=4, parts=[{"text": "abc"}])
 
-		self.assertEqual(self.handler._dev.writes, [jsonLine("speak", sequence=["abc"], utterance=4)])
+		self.assertEqual(self.handler._dev.writes, [speakLine("abc", 4)])
 		written = self.handler._dev.writes[0]
 		self.assertTrue(written.endswith(b"\n"))
-		self.assertEqual(json.loads(written), {"type": "speak", "sequence": ["abc"], "utterance": 4})
+		self.assertEqual(json.loads(written), {"type": "speak", "utterance": 4, "parts": [{"text": "abc"}]})
 
 	def test_send_message_empty_payload(self):
 		self.handler.sendMessage(protocol.RdMessageType.CANCEL)
@@ -79,20 +79,20 @@ class TestLargePayloadRoundtrip(unittest.TestCase):
 		self.addCleanup(self.receiver.terminate)
 
 	def test_line_over_the_limit_disconnects(self):
-		sequence = ["x" * 300_000]
-		self.sender.sendMessage(protocol.RdMessageType.SPEAK, sequence=sequence)
+		text = "x" * 300_000
+		self.sender.sendMessage(protocol.RdMessageType.SPEAK, utterance=1, parts=[{"text": text}])
 		self.receiver._onReceive(self.sender._dev.writes[0][:1000])
 		self.receiver._onReceive(self.sender._dev.writes[0][1000:])
 
-		self.assertEqual(self.receiver.receivedSequences, [])
+		self.assertEqual(self.receiver.receivedTexts, [])
 		self.assertEqual(self.receiver.disconnects, 1)
 
 	def test_line_up_to_the_limit_roundtrips(self):
-		sequence = ["x" * 1000]
-		self.sender.sendMessage(protocol.RdMessageType.SPEAK, sequence=sequence)
+		text = "x" * 1000
+		self.sender.sendMessage(protocol.RdMessageType.SPEAK, utterance=1, parts=[{"text": text}])
 		self.receiver._onReceive(self.sender._dev.writes[0])
 
-		self.assertEqual(self.receiver.receivedSequences, [sequence])
+		self.assertEqual(self.receiver.receivedTexts, [[text]])
 
 
 class TestSetRemoteAttribute(unittest.TestCase):

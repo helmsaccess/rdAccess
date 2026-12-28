@@ -15,15 +15,15 @@ from tests._fakes import FakeHandlerBase, jsonLine, speakLine
 
 
 class _SpeakRecorder(FakeHandlerBase):
-	"""Records sequences delivered to the SPEAK command handler."""
+	"""Records the texts delivered to the SPEAK command handler."""
 
 	def __init__(self):
 		super().__init__()
 		self.speak_calls: list[list] = []
 
 	@protocol.commandHandler(RdMessageType.SPEAK)
-	def _command_speak(self, sequence: list, utterance: int = 1):
-		self.speak_calls.append(sequence)
+	def _command_speak(self, utterance: int, parts: list):
+		self.speak_calls.append([part["text"] for part in parts])
 
 
 class _MultiCommandRecorder(FakeHandlerBase):
@@ -35,8 +35,8 @@ class _MultiCommandRecorder(FakeHandlerBase):
 		self.cancel_calls: int = 0
 
 	@protocol.commandHandler(RdMessageType.SPEAK)
-	def _command_speak(self, sequence: list, utterance: int = 1):
-		self.speak_calls.append(sequence)
+	def _command_speak(self, utterance: int, parts: list):
+		self.speak_calls.append([part["text"] for part in parts])
 
 	@protocol.commandHandler(RdMessageType.CANCEL)
 	def _command_cancel(self):
@@ -78,13 +78,13 @@ class TestCommandDispatchViaOnReceive(unittest.TestCase):
 		self.addCleanup(self.handler.terminate)
 
 	def test_speak_handler_called_once_with_correct_payload(self):
-		"""_onReceive routes SPEAK to the decorated handler with the decoded sequence."""
-		self.handler._onReceive(speakLine(["hello"]))
+		"""_onReceive routes SPEAK to the decorated handler with the decoded parts."""
+		self.handler._onReceive(speakLine("hello"))
 		self.assertEqual(self.handler.speak_calls, [["hello"]])
 
 	def test_speak_handler_called_once_not_multiple_times(self):
 		"""Each message produces exactly one handler invocation."""
-		self.handler._onReceive(speakLine(["world"]))
+		self.handler._onReceive(speakLine("world"))
 		self.assertEqual(len(self.handler.speak_calls), 1)
 
 
@@ -97,7 +97,7 @@ class TestCommandDispatchViaStore(unittest.TestCase):
 
 	def test_direct_store_call_invokes_handler(self):
 		"""Calling the store directly with (messageType, **kwargs) invokes the registered handler."""
-		self.handler._commandHandlerStore(RdMessageType.SPEAK, sequence=["x"])
+		self.handler._commandHandlerStore(RdMessageType.SPEAK, utterance=1, parts=[{"text": "x"}])
 		self.assertEqual(self.handler.speak_calls, [["x"]])
 
 
@@ -122,7 +122,7 @@ class TestMultipleCommandsRouteCorrectly(unittest.TestCase):
 		self.addCleanup(self.handler.terminate)
 
 	def test_speak_routes_to_speak_handler(self):
-		self.handler._commandHandlerStore(RdMessageType.SPEAK, sequence=["speak-payload"])
+		self.handler._commandHandlerStore(RdMessageType.SPEAK, utterance=1, parts=[{"text": "speak-payload"}])
 		self.assertEqual(self.handler.speak_calls, [["speak-payload"]])
 		self.assertEqual(self.handler.cancel_calls, 0)
 
@@ -132,7 +132,7 @@ class TestMultipleCommandsRouteCorrectly(unittest.TestCase):
 		self.assertEqual(self.handler.speak_calls, [])
 
 	def test_both_handlers_independent(self):
-		self.handler._commandHandlerStore(RdMessageType.SPEAK, sequence=["s"])
+		self.handler._commandHandlerStore(RdMessageType.SPEAK, utterance=1, parts=[{"text": "s"}])
 		self.handler._commandHandlerStore(RdMessageType.CANCEL)
 		self.assertEqual(self.handler.speak_calls, [["s"]])
 		self.assertEqual(self.handler.cancel_calls, 1)
@@ -183,12 +183,12 @@ class TestInstanceIsolation(unittest.TestCase):
 		self.addCleanup(self.b.terminate)
 
 	def test_dispatch_to_a_does_not_affect_b(self):
-		self.a._commandHandlerStore(RdMessageType.SPEAK, sequence=["for-a"])
+		self.a._commandHandlerStore(RdMessageType.SPEAK, utterance=1, parts=[{"text": "for-a"}])
 		self.assertEqual(self.a.speak_calls, [["for-a"]])
 		self.assertEqual(self.b.speak_calls, [])
 
 	def test_dispatch_to_b_does_not_affect_a(self):
-		self.b._commandHandlerStore(RdMessageType.SPEAK, sequence=["for-b"])
+		self.b._commandHandlerStore(RdMessageType.SPEAK, utterance=1, parts=[{"text": "for-b"}])
 		self.assertEqual(self.b.speak_calls, [["for-b"]])
 		self.assertEqual(self.a.speak_calls, [])
 

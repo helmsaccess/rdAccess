@@ -110,7 +110,6 @@ class AdapterFixture:
 	def submit(self, owner, label, prepare=None):
 		self.adapter.submit(
 			owner,
-			1,
 			prepare or (lambda: ([label, IndexCommand(7)], None)),
 			self.mark(label),
 			self.done(label),
@@ -360,7 +359,7 @@ class ImmediateDispatchTests(AdapterFixture, unittest.TestCase):
 	def test_cancel_then_speak_starts_replacement_without_timer_tick(self):
 		self.submit(self.a, "A")
 		self.adapter.cancel(self.a)
-		self.adapter.submit(self.a, 2, lambda: (["A2"], None), self.mark("A2"), self.done("A2"))
+		self.adapter.submit(self.a, lambda: (["A2"], None), self.mark("A2"), self.done("A2"))
 		self.assertEqual(["cancel"], self.events)
 		self.assertEqual(["A2"], [sequence[0] for sequence in self.queued])
 		self.assertEqual([("A", "cancelled")], self.indices)
@@ -408,7 +407,6 @@ class ImmediateDispatchTests(AdapterFixture, unittest.TestCase):
 	def test_request_from_index_callback_is_deferred_until_manager_returns(self):
 		self.adapter.submit(
 			self.a,
-			1,
 			lambda: (["A", IndexCommand(7)], None),
 			lambda _index: self.submit(self.b, "B"),
 			self.done("A"),
@@ -448,7 +446,7 @@ class ImmediateDispatchTests(AdapterFixture, unittest.TestCase):
 			self.submit(self.b, "B")
 			self.submit(self.b, "B2")
 
-		self.adapter.submit(self.a, 1, lambda: (["A", IndexCommand(7)], None), onMark, self.done("A"))
+		self.adapter.submit(self.a, lambda: (["A", IndexCommand(7)], None), onMark, self.done("A"))
 		self.finish()
 		self.assertEqual(1, len(self.eventQueue))
 		self.flush()
@@ -541,7 +539,7 @@ class RealManagerDispatchTests(unittest.TestCase):
 
 	def submit(self, label):
 		self.adapter.submit(
-			object(), 1, lambda: ([label, IndexCommand(7)], None), self.mark(label), self.done(label)
+			object(), lambda: ([label, IndexCommand(7)], None), self.mark(label), self.done(label)
 		)
 
 	mark = AdapterFixture.mark
@@ -573,9 +571,9 @@ class RealManagerDispatchTests(unittest.TestCase):
 
 	def test_cancel_then_speak_reaches_the_synth_without_timer_or_event_queue(self):
 		owner = object()
-		self.adapter.submit(owner, 1, lambda: (["A"], None), self.mark("A"), self.done("A"))
+		self.adapter.submit(owner, lambda: (["A"], None), self.mark("A"), self.done("A"))
 		self.adapter.cancel(owner)
-		self.adapter.submit(owner, 2, lambda: (["A2"], None), self.mark("A2"), self.done("A2"))
+		self.adapter.submit(owner, lambda: (["A2"], None), self.mark("A2"), self.done("A2"))
 		self.assertEqual(["A", "A2"], [utterance[0] for utterance in self.spoken])
 		self.assertEqual([("A", "cancelled")], self.indices)
 		# Late indexes of the cancelled utterance must not release the replacement.

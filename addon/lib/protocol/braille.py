@@ -15,7 +15,6 @@ class BrailleAttribute(StrEnum):
 	DISPLAY_DIMENSIONS = "displayDimensions"
 	BRAILLE_INPUT_FORMS = "brailleInputForms"
 	GESTURE_MAP = "gestureMap"
-	OBJECT_GESTURE_MAP = "_gestureMap"
 
 
 GESTURE_FIELDS = ("source", "id", "routingIndex", "model", "dots", "space")

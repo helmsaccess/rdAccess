@@ -17,6 +17,7 @@ from typing import Any
 import inputCore
 from autoSettingsUtils.driverSetting import BooleanDriverSetting, DriverSetting, NumericDriverSetting
 from autoSettingsUtils.utils import StringParameterInfo
+from logHandler import log
 from synthDriverHandler import VoiceInfo
 
 MAX_SETTINGS = 64
@@ -51,11 +52,19 @@ def encodeSettings(settings: Iterable[DriverSetting]) -> list:
 			fields.update((name, getattr(setting, name)) for name in _NUMBERS[1:])
 		elif isListSetting(setting) and not isinstance(setting.defaultVal, str):
 			fields["defaultVal"] = None
-		encoded.append([type(setting).__name__, fields])
+		entry = [type(setting).__name__, fields]
+		try:
+			_checkSetting(entry)
+		except ValueError:
+			# The other side would end the connection for it.
+			log.debugWarning(f"Setting {setting.id!r} has no form the protocol allows and is not offered")
+			continue
+		encoded.append(entry)
 	return encoded
 
 
-def _decodeSetting(item: object) -> DriverSetting:
+def _checkSetting(item: object) -> tuple[type[DriverSetting], str, str, dict[str, Any]]:
+	"""Class, id, name and further arguments of a setting, from plain values that were all checked."""
 	if not isinstance(item, list) or len(item) != 2 or not isinstance(item[1], dict):
 		raise ValueError("Expected a pair of class name and fields")
 	name, fields = item
@@ -86,25 +95,28 @@ def _decodeSetting(item: object) -> DriverSetting:
 		if not fields["minVal"] <= fields["defaultVal"] <= fields["maxVal"]:
 			raise ValueError("Invalid range of a setting")
 		kwargs.update((number, fields[number]) for number in _NUMBERS[1:])
-		return NumericDriverSetting(identifier, fields["displayNameWithAccelerator"], **kwargs)
-	if name == BooleanDriverSetting.__name__:
+		cls: type[DriverSetting] = NumericDriverSetting
+	elif name == BooleanDriverSetting.__name__:
 		if type(fields["defaultVal"]) is not bool:
 			raise ValueError("Invalid default of a setting")
-		return BooleanDriverSetting(identifier, fields["displayNameWithAccelerator"], **kwargs)
-	if name == DriverSetting.__name__:
+		cls = BooleanDriverSetting
+	elif name == DriverSetting.__name__:
 		if fields["defaultVal"] is not None and not _isText(fields["defaultVal"], empty=True):
 			raise ValueError("Invalid default of a setting")
-		return DriverSetting(identifier, fields["displayNameWithAccelerator"], **kwargs)
-	raise ValueError("Unknown class of a setting")
+		cls = DriverSetting
+	else:
+		raise ValueError("Unknown class of a setting")
+	return cls, identifier, fields["displayNameWithAccelerator"], kwargs
 
 
 def decodeSettings(value: object) -> list[DriverSetting]:
 	if not isinstance(value, list) or len(value) > MAX_SETTINGS:
 		raise ValueError("Expected a list of settings")
-	settings = [_decodeSetting(item) for item in value]
-	if len({setting.id for setting in settings}) != len(settings):
+	checked = [_checkSetting(item) for item in value]
+	if len({identifier for _cls, identifier, _name, _kwargs in checked}) != len(checked):
 		raise ValueError("Ambiguous setting")
-	return settings
+	# Nothing of NVDA is built before the whole value has been checked.
+	return [cls(identifier, name, **kwargs) for cls, identifier, name, kwargs in checked]
 
 
 def encodeAvailableValues(values: Mapping[str, StringParameterInfo]) -> dict:
@@ -112,34 +124,44 @@ def encodeAvailableValues(values: Mapping[str, StringParameterInfo]) -> dict:
 	for key, info in values.items():
 		fields = {"id": info.id, "displayName": info.displayName}
 		if isinstance(info, VoiceInfo):
-			fields["language"] = info.language
-		encoded[key] = [type(info).__name__, fields]
+			fields["language"] = info.language or None
+		entry = [type(info).__name__, fields]
+		try:
+			_checkAvailableValue(key, entry)
+		except ValueError:
+			# The other side would end the connection for it.
+			log.debugWarning("A value of a setting has no form the protocol allows and is not offered")
+			continue
+		encoded[key] = entry
 	return encoded
+
+
+def _checkAvailableValue(key: object, item: object) -> tuple[type[StringParameterInfo], tuple]:
+	"""Class and arguments of a possible value of a setting, from plain values that were all checked."""
+	if not isinstance(item, list) or len(item) != 2 or not isinstance(item[1], dict):
+		raise ValueError("Expected a pair of class name and fields")
+	name, fields = item
+	voice = name == VoiceInfo.__name__
+	if not voice and name != StringParameterInfo.__name__:
+		raise ValueError("Unknown class of a value")
+	if set(fields) != ({"id", "displayName", "language"} if voice else {"id", "displayName"}):
+		raise ValueError("Missing or unknown field of a value")
+	if not _isText(key) or fields["id"] != key or not _isText(fields["displayName"]):
+		raise ValueError("Invalid field of a value")
+	if not voice:
+		return StringParameterInfo, (key, fields["displayName"])
+	language = fields["language"]
+	if language is not None and not _isText(language, 64):
+		raise ValueError("Invalid language of a voice")
+	return VoiceInfo, (key, fields["displayName"], language)
 
 
 def decodeAvailableValues(value: object) -> OrderedDict[str, StringParameterInfo]:
 	if not isinstance(value, dict):
 		raise ValueError("Expected a mapping of values")
-	decoded: OrderedDict[str, StringParameterInfo] = OrderedDict()
-	for key, item in value.items():
-		if not isinstance(item, list) or len(item) != 2 or not isinstance(item[1], dict):
-			raise ValueError("Expected a pair of class name and fields")
-		name, fields = item
-		voice = name == VoiceInfo.__name__
-		if not voice and name != StringParameterInfo.__name__:
-			raise ValueError("Unknown class of a value")
-		if set(fields) != ({"id", "displayName", "language"} if voice else {"id", "displayName"}):
-			raise ValueError("Missing or unknown field of a value")
-		if not _isText(key) or fields["id"] != key or not _isText(fields["displayName"]):
-			raise ValueError("Invalid field of a value")
-		if not voice:
-			decoded[key] = StringParameterInfo(key, fields["displayName"])
-			continue
-		language = fields["language"]
-		if language is not None and not _isText(language, 64):
-			raise ValueError("Invalid language of a voice")
-		decoded[key] = VoiceInfo(key, fields["displayName"], language)
-	return decoded
+	checked = [_checkAvailableValue(key, item) for key, item in value.items()]
+	# Nothing of NVDA is built before the whole value has been checked.
+	return OrderedDict((arguments[0], cls(*arguments)) for cls, arguments in checked)
 
 
 def checkValue(setting: DriverSetting, value: object) -> None:

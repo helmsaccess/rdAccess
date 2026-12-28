@@ -13,6 +13,7 @@ from speech.commands import (
 	BreakCommand,
 	CharacterModeCommand,
 	LangChangeCommand,
+	PhonemeCommand,
 	PitchCommand,
 	RateCommand,
 	VolumeCommand,
@@ -133,6 +134,20 @@ class TestSequence(ClientRoleTestCase):
 	def test_key_name(self):
 		self.assertEqual(self.speak({"text": "control_x"}, kind="key"), ["ctrl symbol x"])
 
+	def test_phonemes_are_spoken_in_the_language_and_with_the_offsets_of_the_utterance(self):
+		self.side.synth.supportedCommands.add(PhonemeCommand)
+		language, rate, phonemes, _rateBack = self.speak(
+			{"phonemes": "təˈmɑːtoʊ", "text": "tomato"},
+			lang="de",
+			by={"rate": 10},
+		)
+		self.assertEqual(language.lang, "de_DE")
+		self.assertAlmostEqual(rate._multiplier, 60 / 50)
+		self.assertEqual((phonemes.ipa, phonemes.text), ("təˈmɑːtoʊ", "tomato"))
+
+	def test_without_phonemes_the_replacement_is_spoken(self):
+		self.assertEqual(self.speak({"phonemes": "təˈmɑːtoʊ", "text": "tomato"}), ["tomato"])
+
 	def test_break(self):
 		order = self.speak({"text": "a"}, {"break": 300}, {"text": "b"})
 		self.assertEqual(order[1].time, 300)
@@ -150,6 +165,17 @@ class TestVoiceOfTheServer(ClientRoleTestCase):
 		self.assertEqual(self.side.synth.voice, "tom")
 		self.begin(lang="de")
 		self.assertEqual(self.side.voices, ["anna", "tom"])
+
+	def test_voice_for_an_utterance_of_phonemes(self):
+		self.utterance += 1
+		self.receive(
+			"speak",
+			utterance=self.utterance,
+			parts=[{"phonemes": "aɪns", "text": "eins"}],
+			lang="de",
+			voice="anna",
+		)
+		self.assertEqual(self.side.voices, ["anna"])
 
 	def test_voice_of_another_language_or_unknown_voice_is_not_used(self):
 		self.begin(lang="de", voice="tom")

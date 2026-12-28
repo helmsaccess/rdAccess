@@ -6,7 +6,9 @@
     {"name": "another first message", "line": "{\"type\":\"ping\"}", "result": "peer is older"},
     {"name": "not JSON, as before version 3", "line": "\u0080\u0004", "result": "peer is older"},
     {"name": "another channel", "line": "{\"type\":\"protocol_version\",\"version\":4,\"channel\":\"NVDA-BRAILLE\",\"software\":\"Orca Remote 1.0\"}", "result": "protocol error"},
-    {"name": "no software", "line": "{\"type\":\"protocol_version\",\"version\":4,\"channel\":\"NVDA-SPEECH\"}", "result": "protocol error"}
+    {"name": "no software", "line": "{\"type\":\"protocol_version\",\"version\":4,\"channel\":\"NVDA-SPEECH\"}", "result": "protocol error"},
+    {"name": "unknown field", "line": "{\"type\":\"protocol_version\",\"version\":4,\"channel\":\"NVDA-SPEECH\",\"software\":\"Orca Remote 1.0\",\"more\":1}", "result": "protocol error"},
+    {"name": "unknown field of a later version", "line": "{\"type\":\"protocol_version\",\"version\":5,\"channel\":\"NVDA-SPEECH\",\"software\":\"Orca Remote 9\",\"more\":1}", "result": "peer is newer"}
   ],
   "client": {
     "valid": [

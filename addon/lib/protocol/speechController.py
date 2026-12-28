@@ -50,11 +50,10 @@ class RemoteSpeechController:
 	def submit(
 		self,
 		owner: object,
-		utterance: int,
 		start: Callable[[Callable[[], None]], None],
 		finished: Callable[[bool], None],
 	) -> SpeechRequest[SpeechWork]:
-		return self._queue.submit(owner, utterance, SpeechWork(start, finished))
+		return self._queue.submit(owner, SpeechWork(start, finished))
 
 	def pump(self) -> None:
 		if self._submitting or self._changing or self._queue.active is not None or not self._backend.idle():

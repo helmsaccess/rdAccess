@@ -74,8 +74,8 @@ def helloLine(
 	return jsonLine("protocol_version", version=version, channel=channel, software=software)
 
 
-def speakLine(sequence: list, utterance: int = 1, **fields: Any) -> bytes:
-	return jsonLine("speak", sequence=sequence, utterance=utterance, **fields)
+def speakLine(text: str, utterance: int = 1, **fields: Any) -> bytes:
+	return jsonLine("speak", utterance=utterance, parts=[{"text": text}], **fields)
 
 
 def _classWithMethods(relativePath: str, names: tuple[str, ...], className: str = "Extracted"):

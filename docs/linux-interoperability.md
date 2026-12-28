@@ -13,9 +13,13 @@ Lines, and one check when a connection starts: each side sends
 transport XON starts a new connection with fresh state.
 
 A peer with another protocol version is refused, and so is a peer whose first
-message is anything else. The user hears which add-on to update: the one on this
-computer when the peer's version is higher, otherwise the one on the remote
-computer; the log names both protocol versions and both programs. Earlier
+message is anything else. The client, where the user sits, announces which
+add-on to update: the one on this computer when the peer's version is higher,
+otherwise the one on the remote computer. The server only logs the refusal,
+because its announcement would name the two computers from the wrong seat. The
+log names both protocol versions and both programs. The version is checked
+first; with version 4 an unknown field of `protocol_version` and a second
+`protocol_version` on a connection are protocol errors. Earlier
 protocol versions are not supported. After the hello, a line that is not a JSON
 object, a line of more than 256 KiB, an unknown message type, a missing,
 unexpected or out-of-range field and an unknown attribute are protocol errors
@@ -50,7 +54,7 @@ A `speak` becomes one speech sequence for NVDA:
 | `characters` | A part that is spelled. |
 | `capitals` | `spell` or `icon`: how capitals are announced in spelled text. It has no effect on running text. |
 | `voice` | Used when it is one of the offered voices and speaks the language of a text of the utterance. The synthesizer's voice is changed for this one utterance and set back when it ends, is cancelled, when local speech interrupts it, and before NVDA saves its configuration or switches the profile. Parts in another language are spoken by the synthesizer's voice for that language. |
-| marks, `break`, `phonemes` | Marks are reported with `progress`. Breaks and phonemes are passed to synthesizers that support them; otherwise the break is left out and the replacement text of the phonemes is spoken. |
+| marks, `break`, `phonemes` | Marks are reported with `progress`. Breaks and phonemes are passed to synthesizers that support them; otherwise the break is left out and the replacement text of the phonemes is spoken. Phonemes are spoken in the language and with the offsets of the utterance. |
 
 Every utterance ends with exactly one `done`: `end` after it was spoken (also
 when nothing of it is audible, in its turn), `cancelled` otherwise. `cancel` is
@@ -79,13 +83,16 @@ sequence becomes one `speak`: language changes, prosody commands and character
 mode become fields of the following texts, index commands become marks numbered
 from 1, control characters become spaces. A prosody offset is sent as it is; a
 prosody factor is sent as an offset from the middle of the scale, because the
-client's value is not known. Sequences beyond the limits of an utterance are
-given up.
+client's value is not known. A sequence beyond the limits of one utterance,
+such as a very long line, continues in further utterances, divided after a
+space where there is one; NVDA is told that it is done after the last of them.
+Only a sequence that would need more than 16 utterances, about one megabyte of
+text, is given up.
 
 `progress` reports the named mark and every earlier one to NVDA, `done` with
 `end` the remaining marks and the end. After a `done` with `cancelled` that NVDA
-did not ask for, NVDA's speech is cancelled, because the missing marks would
-never arrive. NVDA's beeps are sent as `tone` within the limits, NVDA's own
+did not ask for, nothing that was sent counts any more and NVDA's speech is
+cancelled once, because the missing marks would never arrive. NVDA's beeps are sent as `tone` within the limits, NVDA's own
 sounds as `sound`; any other wave file, and both for a client without the
 feature, play on the server. The server sends `ping` every half second and
 treats five seconds without any message as a lost client.
@@ -95,10 +102,30 @@ treats five seconds without any message as a lost client.
 A client that names `attributes` lets an NVDA server read and change the
 settings of the client's synthesizer through `supportedSettings`,
 `setting_<name>` and `available<Name>s`, as before, while the remote system may
-control driver settings. Only settings the driver offers can be named; a value
-must fit the setting (number within its range, boolean, or one of the available
-values). The same rule applies to the braille display's settings. While a voice
-of the server speaks, the `voice` setting reads as the local voice.
+control driver settings. Only settings the driver offers at that moment can be
+named; a value must fit the setting (number within its range, boolean, or one
+of the available values), and what was stored for a setting is dropped when the
+client withdraws it. The same rule applies to the braille display's settings.
+While a voice of the server speaks, the `voice` setting reads as the local
+voice. A setting whose name is a method of NVDA's driver, a name the remote
+driver uses itself (such as `language`) or a name of its accessor is left out
+on the server; it cannot be operated remotely.
+
+## Known limits
+
+- A voice the server asks for applies to the whole utterance, because NVDA's
+  synthesizer has one voice at a time.
+- Phonemes have no language of their own in the protocol; an NVDA server
+  cannot pass the language of a phoneme command.
+- A peer that floods `speak` and `cancel` while NVDA's main thread is blocked
+  makes the work queued for the main thread grow until the thread runs again.
+  Each message is bounded and at most 16 utterances are open; the number of
+  queued cancels is not bounded.
+- The server remembers the names of all settings a client offered during one
+  connection, at most 64 with each offer, so that a late answer is not taken
+  for a protocol error. The set is emptied with the next connection.
+- Outgoing lines are not checked against the limit of 256 KiB. Texts are
+  bounded per utterance; lists of voices, settings and gestures are not.
 
 ## Braille
 

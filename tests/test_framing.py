@@ -15,7 +15,7 @@ from tests._fakes import FakeHandlerBase, jsonLine, speakLine
 
 
 class SpeakCapture(FakeHandlerBase):
-	"""Records sequences delivered to the SPEAK command handler."""
+	"""Records the texts delivered to the SPEAK command handler."""
 
 	def __init__(self):
 		self.speak_sequences: list[list] = []
@@ -23,8 +23,8 @@ class SpeakCapture(FakeHandlerBase):
 		super().__init__()
 
 	@protocol.commandHandler(RdMessageType.SPEAK)
-	def _on_speak(self, sequence: list, utterance: int) -> None:
-		self.speak_sequences.append(sequence)
+	def _on_speak(self, utterance: int, parts: list) -> None:
+		self.speak_sequences.append([part["text"] for part in parts])
 
 	@protocol.commandHandler(RdMessageType.CANCEL)
 	def _on_cancel(self) -> None:
@@ -39,18 +39,13 @@ class FramingTestCase(unittest.TestCase):
 
 class TestCompleteMessage(FramingTestCase):
 	def test_single_complete_message_dispatches_once(self):
-		self.handler._onReceive(speakLine(["hello world"]))
+		self.handler._onReceive(speakLine("hello world"))
 		self.assertEqual(self.handler.speak_sequences, [["hello world"]])
-
-	def test_control_characters_survive(self):
-		sequence = ["\x00\x01\n\x03", "second item"]
-		self.handler._onReceive(speakLine(sequence))
-		self.assertEqual(self.handler.speak_sequences, [sequence])
 
 
 class TestPartialDelivery(FramingTestCase):
 	def test_split_in_the_middle(self):
-		line = speakLine(["split json line"])
+		line = speakLine("split json line")
 		split = len(line) // 2
 		self.handler._onReceive(line[:split])
 		self.assertEqual(self.handler.speak_sequences, [])
@@ -58,14 +53,14 @@ class TestPartialDelivery(FramingTestCase):
 		self.assertEqual(self.handler.speak_sequences, [["split json line"]])
 
 	def test_split_one_byte_before_the_terminator(self):
-		line = speakLine(["x"])
+		line = speakLine("x")
 		self.handler._onReceive(line[:-1])
 		self.assertEqual(self.handler.speak_sequences, [])
 		self.handler._onReceive(line[-1:])
 		self.assertEqual(self.handler.speak_sequences, [["x"]])
 
 	def test_byte_by_byte(self):
-		for byte in speakLine(["slow"]):
+		for byte in speakLine("slow"):
 			self.handler._onReceive(bytes([byte]))
 		self.assertEqual(self.handler.speak_sequences, [["slow"]])
 		self.assertEqual(self.handler.disconnects, 0)
@@ -73,12 +68,12 @@ class TestPartialDelivery(FramingTestCase):
 
 class TestCoalescedMessages(FramingTestCase):
 	def test_messages_dispatch_in_order(self):
-		self.handler._onReceive(speakLine(["a"], 1) + speakLine(["b"], 2) + speakLine(["c"], 3))
+		self.handler._onReceive(speakLine("a", 1) + speakLine("b", 2) + speakLine("c", 3))
 		self.assertEqual(self.handler.speak_sequences, [["a"], ["b"], ["c"]])
 
 	def test_complete_plus_partial_then_remainder(self):
-		second = speakLine(["second"], 2)
-		self.handler._onReceive(speakLine(["first"]) + second[:5])
+		second = speakLine("second", 2)
+		self.handler._onReceive(speakLine("first") + second[:5])
 		self.assertEqual(self.handler.speak_sequences, [["first"]])
 		self.handler._onReceive(second[5:])
 		self.assertEqual(self.handler.speak_sequences, [["first"], ["second"]])
@@ -121,7 +116,7 @@ class TestFirstByte(FramingTestCase):
 
 	def test_only_the_first_byte_of_a_connection_is_checked(self):
 		self.handler._onReceive(b"{")
-		self.handler._onReceive(b'"type": "speak", "sequence": ["x"], "utterance": 1}\n')
+		self.handler._onReceive(b'"type": "speak", "utterance": 1, "parts": [{"text": "x"}]}\n')
 		self.assertEqual(self.handler.speak_sequences, [["x"]])
 		self.assertEqual(self.handler.disconnects, 0)
 
@@ -145,27 +140,29 @@ class TestInvalidInput(FramingTestCase):
 		self.assertDisconnected(b'{"type": "no_such_type"}\n')
 
 	def test_missing_type_is_a_protocol_error(self):
-		self.assertDisconnected(b'{"sequence": []}\n')
+		self.assertDisconnected(b'{"parts": []}\n')
 
 	def test_legacy_frame_is_a_protocol_error(self):
 		self.assertDisconnected(b"S\x53\x00\x00\n")
 
 	def test_duplicate_keys_are_a_protocol_error(self):
-		self.assertDisconnected(b'{"type": "speak", "sequence": [], "utterance": 1, "utterance": 2}\n')
+		self.assertDisconnected(
+			b'{"type": "speak", "utterance": 1, "parts": [{"text": "x"}], "utterance": 2}\n'
+		)
 
 	def test_nan_is_a_protocol_error(self):
 		self.assertDisconnected(b'{"type": "attribute_value", "attribute": "x", "value": NaN}\n')
 
 	def test_unexpected_field_is_a_protocol_error(self):
-		self.assertDisconnected(speakLine(["x"], bogus=1))
+		self.assertDisconnected(speakLine("x", bogus=1))
 
 	def test_missing_required_field_is_a_protocol_error(self):
-		self.assertDisconnected(jsonLine("speak", sequence=["x"]))
+		self.assertDisconnected(jsonLine("speak", parts=[{"text": "x"}]))
 
 	def test_nothing_is_handled_after_the_disconnect(self):
-		self.handler._onReceive(b"{broken\n" + speakLine(["after"]))
+		self.handler._onReceive(b"{broken\n" + speakLine("after"))
 		self.assertEqual(self.handler.speak_sequences, [])
-		self.handler._onReceive(speakLine(["later"]))
+		self.handler._onReceive(speakLine("later"))
 		self.assertEqual(self.handler.speak_sequences, [])
 		self.assertEqual(self.handler.disconnects, 1)
 

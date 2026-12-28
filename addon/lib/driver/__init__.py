@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 from abc import abstractmethod
-from collections import OrderedDict
 from collections.abc import Iterable, Iterator, Sequence
 from typing import Any, ClassVar
 
@@ -13,7 +12,6 @@ import driverHandler
 import queueHandler
 import winUser
 from autoSettingsUtils.driverSetting import DriverSetting
-from autoSettingsUtils.utils import StringParameterInfo
 from baseObject import AutoPropertyObject
 from logHandler import log
 from utils.security import isRunningOnSecureDesktop
@@ -95,6 +93,9 @@ class RemoteDriver(protocol.RemoteProtocolHandler, driverHandler.Driver):
 		self.invalidateCache()
 		self._sessionDisconnectQueued = False
 
+	# The user does not sit at this computer; the client announces a refusal.
+	_announcesRefusal = False
+
 	def _isReady(self) -> bool:
 		"""Whether the connection that is being opened can be used."""
 		return self._connected
@@ -159,10 +160,33 @@ class RemoteDriver(protocol.RemoteProtocolHandler, driverHandler.Driver):
 
 	@protocol.attributeReceiver(protocol.GenericAttribute.SUPPORTED_SETTINGS, defaultValue=[])
 	def _incomingSupportedSettings(self, value: object) -> list[DriverSetting]:
-		settings = protocol.settings.decodeSettings(value)
+		settings = []
+		for setting in protocol.settings.decodeSettings(value):
+			if self._isOwnName(setting.id):
+				log.debugWarning(f"Remote setting {setting.id!r} has a name of this driver and is left out")
+			else:
+				settings.append(setting)
 		# A value on its way may still belong to a setting of an earlier offer.
 		self._knownSettings.update(setting.id for setting in settings)
 		return settings
+
+	def _isOwnName(self, settingId: str) -> bool:
+		"""Whether a setting of that name would replace something this driver needs itself.
+
+		Settings of the other computer become attributes of this driver. NVDA's own
+		settings such as ``voice`` or ``rate`` are meant to be replaced; the methods of a
+		driver, what this add-on defines and the names of the accessor are not.
+		"""
+		cls = type(self)
+		if hasattr(SettingsAccessorBase, settingId):
+			return True
+		if not hasattr(cls, settingId):
+			return False
+		return not hasattr(cls, f"_set_{settingId}") or any(
+			settingId in vars(base) or f"_get_{settingId}" in vars(base)
+			for base in cls.__mro__
+			if issubclass(base, protocol.RemoteProtocolHandler)
+		)
 
 	@_incomingSupportedSettings.updateCallback
 	def _updateCallback_supportedSettings(
@@ -171,6 +195,11 @@ class RemoteDriver(protocol.RemoteProtocolHandler, driverHandler.Driver):
 		settings: Sequence[DriverSetting],
 	):
 		log.debug(f"Initializing settings accessor for {len(settings)} settings")
+		# What is still stored for a setting that is not offered any more must not come back with it.
+		offered = {setting.id for setting in settings}
+		for settingId in self._knownSettings - offered:
+			self._attributeValueProcessor.clearValue(protocol.SETTING_ATTRIBUTE_PREFIX + settingId)
+			self._attributeValueProcessor.clearValue(protocol.settings.availableValuesName(settingId))
 		self._settingsAccessor = SettingsAccessorBase.createFromSettings(self, settings) if settings else None
 		self._queueFunctionOnMainThread(self._handleRemoteDriverChange)
 
@@ -198,11 +227,14 @@ class RemoteDriver(protocol.RemoteProtocolHandler, driverHandler.Driver):
 		if settingId not in self._knownSettings:
 			raise ValueError("Value of a setting that was not offered")
 		setting = self._offeredSetting(settingId)
+		if setting is None:
+			if type(value) not in (type(None), bool, int, str):
+				raise ValueError("Value of a setting is not a plain value")
+			# Asked for before the client withdrew the setting.
+			return protocol.IGNORED_VALUE
 		# None stands for a setting the client does not let this side read.
-		if setting is not None and value is not None:
+		if value is not None:
 			protocol.settings.checkValue(setting, value)
-		elif type(value) not in (type(None), bool, int, str):
-			raise ValueError("Value of a setting is not a plain value")
 		return value
 
 	@protocol.attributeReceiver("available*s")
@@ -210,12 +242,19 @@ class RemoteDriver(protocol.RemoteProtocolHandler, driverHandler.Driver):
 		self,
 		attribute: protocol.AttributeT,
 		value: object,
-	) -> OrderedDict[str, StringParameterInfo]:
+	) -> object:
 		if not any(
 			protocol.settings.availableValuesName(settingId) == attribute for settingId in self._knownSettings
 		):
 			raise ValueError("Values of a setting that was not offered")
-		return protocol.settings.decodeAvailableValues(value)
+		values = protocol.settings.decodeAvailableValues(value)
+		offered = self._attributeValueProcessor.getValue(
+			protocol.GenericAttribute.SUPPORTED_SETTINGS,
+			fallBackToDefault=True,
+		)
+		if not any(protocol.settings.availableValuesName(setting.id) == attribute for setting in offered):
+			return protocol.IGNORED_VALUE
+		return values
 
 	@protocol.attributeSender(protocol.GenericAttribute.TIME_SINCE_INPUT)
 	def _outgoing_timeSinceInput(self) -> int:

@@ -22,8 +22,8 @@ class Recorder(FakeHandlerBase):
 		super().__init__(verified=verified)
 
 	@protocol.commandHandler(protocol.RdMessageType.SPEAK)
-	def _command_speak(self, sequence: list, utterance: int):
-		self.speaks.append(sequence)
+	def _command_speak(self, utterance: int, parts: list):
+		self.speaks.append([part["text"] for part in parts])
 
 
 class ProtocolVersionTestCase(unittest.TestCase):
@@ -44,17 +44,18 @@ class TestHello(ProtocolVersionTestCase):
 		self.handler._onReceive(helloLine(software="orca-remote 0.4.0"))
 		self.assertEqual(self.handler.disconnects, 0)
 		self.assertEqual(self.handler.peerSoftware, "orca-remote 0.4.0")
-		self.handler._onReceive(speakLine(["hello"]))
+		self.handler._onReceive(speakLine("hello"))
 		self.assertEqual(self.handler.speaks, [["hello"]])
 
 	def test_protocol_version_is_four(self):
 		self.assertEqual(protocol.PROTOCOL_VERSION, 4)
 
-	def test_hello_can_follow_a_connection_again(self):
+	def test_second_hello_on_a_connection_is_a_protocol_error(self):
 		self.handler._onReceive(helloLine(software="a"))
 		self.handler._onReceive(helloLine(software="b"))
-		self.assertEqual(self.handler.disconnects, 0)
-		self.assertEqual(self.handler.peerSoftware, "b")
+		self.assertEqual(self.handler.disconnects, 1)
+		self.assertEqual(self.handler.peerSoftware, "a")
+		self.assertEqual(self.shownMessages(), [])
 
 	def test_older_peer_version_asks_to_update_the_remote_computer(self):
 		self.handler._onReceive(helloLine(version=2, software="rdAccess 2.0.5-orca.23"))
@@ -99,7 +100,7 @@ class TestHello(ProtocolVersionTestCase):
 			self.assertIn(part, line)
 
 	def test_nothing_is_handled_after_a_rejected_hello(self):
-		self.handler._onReceive(helloLine(version=2) + speakLine(["late"]))
+		self.handler._onReceive(helloLine(version=2) + speakLine("late"))
 		self.assertEqual(self.handler.speaks, [])
 
 	def test_channel_mismatch_is_a_plain_protocol_error(self):
@@ -162,7 +163,7 @@ class TestHello(ProtocolVersionTestCase):
 		self.assertEqual(self.shownMessages(), [])
 
 	def test_message_before_hello_is_rejected(self):
-		self.handler._onReceive(speakLine(["too early"]))
+		self.handler._onReceive(speakLine("too early"))
 		self.assertEqual(self.handler.disconnects, 1)
 		self.assertEqual(self.handler.speaks, [])
 
@@ -178,7 +179,7 @@ class TestHello(ProtocolVersionTestCase):
 		from logHandler import log
 
 		log.records.clear()
-		self.handler._onReceive(speakLine(["secret text"]))
+		self.handler._onReceive(speakLine("secret text"))
 		self.assertTrue(any(level == "error" for level, _ in log.records))
 		self.assertFalse(any("secret text" in message for _, message in log.records))
 

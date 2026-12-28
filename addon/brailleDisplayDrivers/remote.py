@@ -122,7 +122,10 @@ class RemoteBrailleDisplayDriver(driver.RemoteDriver, nvdaCompat.BrailleDisplayD
 		if not (
 			isinstance(fields["source"], str)
 			and isinstance(fields["id"], str)
-			and (fields["routingIndex"] is None or type(fields["routingIndex"]) is int)
+			and (
+				fields["routingIndex"] is None
+				or (type(fields["routingIndex"]) is int and 0 <= fields["routingIndex"] < self.numCells)
+			)
 			and (fields["model"] is None or isinstance(fields["model"], str))
 			and type(fields["dots"]) is int
 			and 0 <= fields["dots"] <= 255
