@@ -73,6 +73,8 @@ exclude = [
 	".venv",
 	"site_scons",
 	".github/scripts",
+	# The example files of the protocol are shared with the Linux side as they are.
+	"tests/protocol",
 ]
 
 [tool.ruff.format]
