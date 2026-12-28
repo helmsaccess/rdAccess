@@ -1,3 +1,10 @@
+* Protocol version 4 for speech and braille. Earlier versions are not supported; a peer with another version is refused with a message that says which add-on to update.
+* Speech from Orca uses the rate, pitch and volume of the local synthesizer; the server sends only how far its user moved them. The synthesizer's settings are not changed for this.
+* A voice chosen in Orca speaks one utterance and the local voice is restored afterwards; this needs the permission to control driver settings.
+* The client tells the server its languages, voices and abilities when the session starts and whenever they change.
+* Remote sounds are limited to NVDA's own sounds and bounded beeps; a remote system can no longer name a file to play.
+* A remote system can read and change only the settings a driver offers, with checked values, for speech and braille.
+* All messages are plain JSON and are checked completely before use; the line limit applies to each line.
 * Remote speech and braille come back when the remote desktop client connects to a disconnected session again.
 * A refused remote side is announced once, and a refused channel is not detected again at once.
 * Remote speech no longer fails when the remote side connects while NVDA opens the channel.

@@ -9,7 +9,7 @@ It builds on further work that deserves credit as well:
 
 * [RD Pipe][rdpipe], also written by Leonard de Ruijter, provides the virtual channel in the remote desktop client.
 * The add-on structure and build system come from the [NVDA add-on template][template] of the NVDA add-on community, maintained by NV Access.
-* Protocol version 3 follows the message format of NVDA's Remote Access feature, which grew out of the [NVDA Remote][nvdaremote] add-on by Tyler Spivey and Christopher Toth.
+* The protocol follows the message format of NVDA's Remote Access feature, which grew out of the [NVDA Remote][nvdaremote] add-on by Tyler Spivey and Christopher Toth.
 
 This fork is maintained by Emanuel Helms (<emanuel@helmsaccess.de>).
 It is not affiliated with or endorsed by the original author.
@@ -33,7 +33,7 @@ This fork lets Orca take the place of NVDA on the other computer, in both direct
   Install the [Orca Remote][orcaremote] extension and its FreeRDP add-in on the Linux computer.
   Orca speaks and shows braille for what NVDA in the session sends.
 
-Both add-ons speak protocol version 3, which is specified in `docs/protokoll.md` of the Orca Remote project.
+Both add-ons speak protocol version 4, which is specified in `docs/protokoll.md` of the Orca Remote project.
 Both sides check the exact version when a connection starts, so the add-ons must be installed in matching current versions.
 If they do not match, the remote session is refused and NVDA announces which add-on needs an update.
 
