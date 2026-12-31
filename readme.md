@@ -1,5 +1,12 @@
 # RD Access Orca Mod
 
+> **This project has moved to [SilkThread](https://github.com/helmsaccess/SilkThread).**
+> Orca Remote and RD Access Orca Mod were merged into SilkThread, which continues their
+> development for NVDA on Windows and Orca on Linux in one repository.
+> RD Access Orca Mod is no longer developed.
+> SilkThread does not connect to Orca Remote or RD Access Orca Mod: both computers need SilkThread.
+> SilkThread has no release yet; its first release will be 0.8.0. Until then the releases here stay available.
+
 RD Access Orca Mod is a fork of [RDAccess (Remote Desktop Accessibility)][rdaccess] by [Leonard de Ruijter][leonard].
 All of the remote desktop support in this add-on is his work: the client and server architecture, the remote speech and braille drivers, the protocol, Citrix support and the integration of RD Pipe, the library that connects NVDA to the remote desktop client.
 Many thanks to Leonard for creating and maintaining RDAccess and for publishing it under the GPL, which makes this fork possible.
